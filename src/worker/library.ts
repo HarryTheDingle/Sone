@@ -119,7 +119,8 @@ function albumQualityScore(album: Album): number {
   const playable = album.tracks.filter((t) => t.playable);
   if (playable.length === 0) return 0;
   const bestFormat = Math.max(...playable.map((t) => QUALITY_RANK[t.format.toUpperCase()] ?? 20));
-  return bestFormat * 1000 + playable.length;
+  const fullAlbumBonus = !album.id.startsWith("easynews-") ? 1_000_000 : 0;
+  return fullAlbumBonus + bestFormat * 1000 + playable.length;
 }
 
 function primaryFormatOf(album: Album): string {

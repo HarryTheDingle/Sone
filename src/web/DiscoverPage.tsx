@@ -12,9 +12,10 @@ import type {
   TorrentRelease,
 } from "../shared/types";
 import { AudiobookSearchResults } from "./AudiobooksPage";
-import { CheckIcon, PlayIcon, PlusIcon } from "./icons";
+import { CheckIcon, MoreIcon, PlayIcon, PlusIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
 import { messageFrom, request } from "./useLibrary";
+import { useShared } from "./usePersonal";
 import type { Player } from "./usePlayer";
 import type { Song } from "./useQueue";
 import { albumLink, discoverAlbumLink, discoverArtistLink } from "./useRoute";
@@ -345,18 +346,51 @@ export function DiscoverArtistPage({ id, albums }: DiscoverProps & { id: string 
   );
 }
 
+function matchTrackTokens(title: string): string[] {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+function findEasynewsForTrack(title: string, list: EasynewsRelease[]): EasynewsRelease | null {
+  const tokens = matchTrackTokens(title);
+  if (tokens.length === 0) return null;
+  const matches = list.filter((e) => {
+    const hay = `${e.title} ${e.filename}`.toLowerCase();
+    return tokens.every((t) => hay.includes(t));
+  });
+  if (matches.length === 0) return null;
+  return [...matches].sort((a, b) => rankEasynews(b) - rankEasynews(a))[0] ?? null;
+}
+
+function findLibrarySongForTrack(title: string, album: Album | undefined): Song | null {
+  if (!album) return null;
+  const tokens = matchTrackTokens(title);
+  if (tokens.length === 0) return null;
+  const found = album.tracks.find((t) => {
+    if (!t.playable) return false;
+    const lower = t.title.toLowerCase();
+    return tokens.every((tok) => lower.includes(tok));
+  });
+  return found ? { album, track: found } : null;
+}
+
 export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: DiscoverProps & { id: string }) {
+  const { openMenu } = useShared();
   const [detail, setDetail] = useState<CatalogAlbumDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [trackState, setTrackState] = useState<
-    Record<string, { status: "searching" | "added" | "album-only"; message?: string }>
+    Record<string, { status: "searching" | "album-only"; message?: string }>
   >({});
   const [addingAlbum, setAddingAlbum] = useState(false);
   const [albumAdded, setAlbumAdded] = useState(false);
   const [releases, setReleases] = useState<ReleaseSearchResult | null>(null);
   const [customQuery, setCustomQuery] = useState("");
   const [editingSearch, setEditingSearch] = useState(false);
+  const [showUnavailable, setShowUnavailable] = useState(false);
   const owned = useMemo(() => ownedLookup(albums), [albums]);
 
   useEffect(() => {
@@ -366,6 +400,7 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
     setReleases(null);
     setCustomQuery("");
     setEditingSearch(false);
+    setShowUnavailable(false);
     request<CatalogAlbumDetail>(`/api/discover/albums/${encodeURIComponent(id)}`)
       .then((data) => {
         if (!cancelled) setDetail(data);
@@ -413,6 +448,51 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
   }, [releases]);
 
   const existing = detail ? owned.get(albumKey(detail.album.artist, detail.album.title)) : undefined;
+  // Partial Easynews single-track saves should NOT block adding the full TorBox album.
+  const fullAlbumInLibrary =
+    existing &&
+    (!existing.id.startsWith("easynews-") || (detail && detail.tracks.length > 0 && existing.tracks.length >= detail.tracks.length))
+      ? existing
+      : undefined;
+
+  // Pre-match tracks against library + Easynews album search results so we know what's immediately streamable.
+  const trackMatches = useMemo(() => {
+    if (!detail) return new Map<string, { libSong: Song | null; easynews: EasynewsRelease | null }>();
+    const map = new Map<string, { libSong: Song | null; easynews: EasynewsRelease | null }>();
+    const enList = releases?.easynews ?? [];
+    for (const track of detail.tracks) {
+      map.set(track.id, {
+        libSong: findLibrarySongForTrack(track.title, existing),
+        easynews: findEasynewsForTrack(track.title, enList),
+      });
+    }
+    return map;
+  }, [detail, existing, releases]);
+
+  const streamableCount = useMemo(() => {
+    let count = 0;
+    for (const m of trackMatches.values()) {
+      if (m.libSong || m.easynews) count += 1;
+    }
+    return count;
+  }, [trackMatches]);
+
+  const hasAlbumSource = Boolean(fullAlbumInLibrary || bestTorrent);
+  const canPlayNow = Boolean(fullAlbumInLibrary || streamableCount > 0 || bestTorrent);
+
+  const visibleTracks = useMemo(() => {
+    if (!detail) return [];
+    // If no full album source exists and search finished, hide unavailable tracks unless user opts to show all.
+    if (!hasAlbumSource && releases !== null && !showUnavailable) {
+      return detail.tracks.filter((t) => {
+        const m = trackMatches.get(t.id);
+        return Boolean(m?.libSong || m?.easynews);
+      });
+    }
+    return detail.tracks;
+  }, [detail, hasAlbumSource, releases, showUnavailable, trackMatches]);
+
+  const hiddenUnavailableCount = detail ? detail.tracks.length - visibleTracks.length : 0;
 
   async function addFullAlbum(target?: TorrentRelease | null) {
     const pick = target ?? bestTorrent;
@@ -437,60 +517,127 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
     }
   }
 
-  async function addSingleTrack(track: CatalogTrack, playNow: boolean) {
-    if (!detail) return;
-    setTrackState((s) => ({ ...s, [track.id]: { status: "searching" } }));
-    try {
-      const q = [detail.album.artist, track.title].filter(Boolean).join(" ");
-      const res = await request<ReleaseSearchResult>(`/api/search?q=${encodeURIComponent(q)}`);
-      const bestEn = [...res.easynews].sort((a, b) => rankEasynews(b) - rankEasynews(a))[0];
+  /** Resolves a track to a playable Song (saving via Easynews if needed for playlists/Liked Songs). */
+  async function resolveTrackSong(track: CatalogTrack, saveToEasynews: boolean): Promise<Song | null> {
+    if (!detail) return null;
+    const matched = trackMatches.get(track.id);
+    if (matched?.libSong) return matched.libSong;
 
-      if (bestEn?.targetToken) {
-        await request("/api/easynews/library", "POST", {
-          id: bestEn.id,
-          title: track.title,
-          artist: detail.album.artist,
-          album: detail.album.title,
-          year: detail.album.year,
-          artUrl: detail.album.artUrl,
-          filename: bestEn.filename,
-          format: bestEn.format,
-          sizeBytes: bestEn.sizeBytes,
-          duration: bestEn.duration,
-          targetToken: bestEn.targetToken,
+    let bestEn = matched?.easynews ?? null;
+    if (!bestEn?.targetToken) {
+      setTrackState((s) => ({ ...s, [track.id]: { status: "searching" } }));
+      try {
+        const q = [detail.album.artist, track.title].filter(Boolean).join(" ");
+        const res = await request<ReleaseSearchResult>(`/api/search?q=${encodeURIComponent(q)}`);
+        bestEn = [...res.easynews].sort((a, b) => rankEasynews(b) - rankEasynews(a))[0] ?? null;
+      } catch (cause) {
+        setTrackState((s) => {
+          const next = { ...s };
+          delete next[track.id];
+          return next;
         });
-        setTrackState((s) => ({ ...s, [track.id]: { status: "added" } }));
-        say(`Added “${track.title}” to your library.`);
-        void onAdded();
-
-        if (playNow) {
-          const song = easynewsToSong(bestEn, {
-            title: track.title,
-            artist: detail.album.artist,
-            album: detail.album.title,
-            artUrl: detail.album.artUrl,
-            url: `/api/easynews/tracks/${encodeURIComponent(bestEn.id)}`,
-          });
-          player.play([song], song, discoverAlbumLink(detail.album.id));
-        }
-        return;
+        say(messageFrom(cause, "Couldn't look up that song."));
+        return null;
       }
+    }
 
-      // Not found as a single song on Easynews -> inform user full album is needed on TorBox.
+    if (!bestEn?.targetToken) {
       setTrackState((s) => ({
         ...s,
         [track.id]: {
           status: "album-only",
-          message: "Single-song stream isn't on Easynews — add the full album via TorBox to play.",
+          message: bestTorrent
+            ? "Single-song stream isn't on Easynews — add the full album via TorBox to play."
+            : "No stream available on Easynews or TorBox for this song.",
         },
       }));
-    } catch (cause) {
-      setTrackState((s) => {
-        const next = { ...s };
-        delete next[track.id];
-        return next;
+      return null;
+    }
+
+    setTrackState((s) => {
+      const next = { ...s };
+      delete next[track.id];
+      return next;
+    });
+
+    if (saveToEasynews) {
+      await request("/api/easynews/library", "POST", {
+        id: bestEn.id,
+        title: track.title,
+        artist: detail.album.artist,
+        album: detail.album.title,
+        year: detail.album.year,
+        artUrl: detail.album.artUrl,
+        filename: bestEn.filename,
+        format: bestEn.format,
+        sizeBytes: bestEn.sizeBytes,
+        duration: bestEn.duration,
+        targetToken: bestEn.targetToken,
       });
-      say(messageFrom(cause, "Couldn't look up that song."));
+      void onAdded();
+      return easynewsToSong(bestEn, {
+        title: track.title,
+        artist: detail.album.artist,
+        album: detail.album.title,
+        artUrl: detail.album.artUrl,
+        url: `/api/easynews/tracks/${encodeURIComponent(bestEn.id)}`,
+      });
+    }
+
+    return easynewsToSong(bestEn, {
+      title: track.title,
+      artist: detail.album.artist,
+      album: detail.album.title,
+      artUrl: detail.album.artUrl,
+      url: `/api/easynews/stream?target=${encodeURIComponent(bestEn.targetToken)}`,
+    });
+  }
+
+  async function playTrack(track: CatalogTrack) {
+    if (!detail) return;
+    const song = await resolveTrackSong(track, false);
+    if (song) {
+      player.play([song], song, discoverAlbumLink(detail.album.id));
+    }
+  }
+
+  async function openTrackMenu(track: CatalogTrack) {
+    const song = await resolveTrackSong(track, true);
+    if (song) openMenu(song);
+  }
+
+  async function playAlbumPrimary() {
+    if (!detail) return;
+    if (fullAlbumInLibrary) {
+      const queue = fullAlbumInLibrary.tracks.map((track) => ({ album: fullAlbumInLibrary, track }));
+      const first = queue.find((s) => s.track.playable);
+      if (first) player.play(queue, first, albumLink(fullAlbumInLibrary.id));
+      return;
+    }
+    // Build a queue from any immediately streamable tracks (library or Easynews)
+    const queue: Song[] = [];
+    for (const track of detail.tracks) {
+      const m = trackMatches.get(track.id);
+      if (m?.libSong) {
+        queue.push(m.libSong);
+      } else if (m?.easynews?.targetToken) {
+        queue.push(
+          easynewsToSong(m.easynews, {
+            title: track.title,
+            artist: detail.album.artist,
+            album: detail.album.title,
+            artUrl: detail.album.artUrl,
+            url: `/api/easynews/stream?target=${encodeURIComponent(m.easynews.targetToken)}`,
+          }),
+        );
+      }
+    }
+    if (queue.length > 0) {
+      player.play(queue, queue[0]!, discoverAlbumLink(detail.album.id));
+      return;
+    }
+    if (bestTorrent) {
+      await addFullAlbum(bestTorrent);
     }
   }
 
@@ -525,15 +672,35 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
           </div>
 
           <div className="album-actions">
-            {existing ? (
-              <a className="primary" href={albumLink(existing.id)}>
+            <button
+              type="button"
+              className="primary"
+              disabled={!canPlayNow || addingAlbum}
+              onClick={() => void playAlbumPrimary()}
+            >
+              <PlayIcon />
+              {fullAlbumInLibrary || streamableCount > 0
+                ? "Play"
+                : addingAlbum
+                  ? "Adding…"
+                  : bestTorrent
+                    ? bestTorrent.cached
+                      ? "Add & Play"
+                      : "Add via TorBox"
+                    : releases
+                      ? "Unavailable"
+                      : "Checking…"}
+            </button>
+
+            {fullAlbumInLibrary ? (
+              <a className="secondary" href={albumLink(fullAlbumInLibrary.id)}>
                 <CheckIcon />
                 In Your Library
               </a>
             ) : (
               <button
                 type="button"
-                className="primary"
+                className="secondary"
                 disabled={addingAlbum || albumAdded || !bestTorrent}
                 onClick={() => void addFullAlbum()}
               >
@@ -547,16 +714,17 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
                 ) : bestTorrent ? (
                   <>
                     <PlusIcon />
-                    Add Full Album{bestTorrent.cached ? " (Instant)" : ""}
+                    Add Album to Library{bestTorrent.cached ? " (Instant)" : ""}
                   </>
                 ) : releases ? (
-                  "No TorBox release found"
+                  "No TorBox Album"
                 ) : (
                   "Checking TorBox…"
                 )}
               </button>
             )}
-            {!existing && releases && (
+
+            {!fullAlbumInLibrary && releases && (
               <button type="button" className="secondary" onClick={() => setEditingSearch((v) => !v)}>
                 {editingSearch ? "Cancel" : "Refine search"}
               </button>
@@ -587,60 +755,83 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
             </form>
           )}
 
-          {detail.tracks.length > 0 && (
-            <ol className="tracks discover-tracks">
-              {detail.tracks.map((track) => {
-                const state = trackState[track.id];
-                return (
-                  <li key={track.id} className="discover-track-li">
-                    <div className="discover-track-row">
-                      <span className="track-number">{track.number}</span>
-                      <span className="track-title">{track.title}</span>
-                      <span className="track-duration">{formatMs(track.durationMs)}</span>
-                      <div className="discover-track-actions">
-                        <button
-                          type="button"
-                          className="icon-sm"
-                          title="Play song via Easynews"
-                          aria-label={`Play ${track.title}`}
-                          disabled={state?.status === "searching"}
-                          onClick={() => void addSingleTrack(track, true)}
-                        >
-                          <PlayIcon />
-                        </button>
-                        <button
-                          type="button"
-                          className="pill-chip"
-                          disabled={state?.status === "searching" || state?.status === "added"}
-                          onClick={() => void addSingleTrack(track, false)}
-                        >
-                          {state?.status === "searching"
-                            ? "Finding…"
-                            : state?.status === "added"
-                              ? "Added"
-                              : "+ Add song"}
-                        </button>
-                      </div>
-                    </div>
-                    {state?.status === "album-only" && (
-                      <div className="album-only-notice" role="status">
-                        <span>{state.message}</span>
-                        {bestTorrent && !albumAdded && (
+          {!hasAlbumSource && releases !== null && visibleTracks.length === 0 && (
+            <div className="notice" role="status">
+              <p>No streams found on TorBox or Easynews for this album.</p>
+              {detail.tracks.length > 0 && (
+                <button type="button" className="text" onClick={() => setShowUnavailable(true)}>
+                  Show all {detail.tracks.length} catalog tracks anyway
+                </button>
+              )}
+            </div>
+          )}
+
+          {visibleTracks.length > 0 && (
+            <>
+              {hiddenUnavailableCount > 0 && (
+                <div className="section-head">
+                  <span className="discover-meta">
+                    Showing {visibleTracks.length} available {visibleTracks.length === 1 ? "song" : "songs"} ({hiddenUnavailableCount} unavailable hidden)
+                  </span>
+                  <button type="button" className="text" onClick={() => setShowUnavailable(true)}>
+                    Show all
+                  </button>
+                </div>
+              )}
+              <ol className="tracks discover-tracks">
+                {visibleTracks.map((track) => {
+                  const state = trackState[track.id];
+                  const m = trackMatches.get(track.id);
+                  const isBusy = state?.status === "searching";
+                  return (
+                    <li key={track.id} className="discover-track-li">
+                      <div className="discover-track-row">
+                        <span className="track-number">{track.number}</span>
+                        <span className="track-title">{track.title}</span>
+                        <span className="track-duration">{formatMs(track.durationMs)}</span>
+                        <div className="discover-track-actions">
                           <button
                             type="button"
-                            className="sp-btn-sm"
-                            disabled={addingAlbum}
-                            onClick={() => void addFullAlbum()}
+                            className="icon-sm"
+                            title={m?.libSong ? "Play from library" : "Stream song"}
+                            aria-label={`Play ${track.title}`}
+                            disabled={isBusy}
+                            onClick={() => void playTrack(track)}
                           >
-                            {addingAlbum ? "Adding…" : "Add full album"}
+                            <PlayIcon />
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            className="icon-sm"
+                            title="Save to Liked Songs or add to playlist"
+                            aria-label={`More options for ${track.title}`}
+                            disabled={isBusy}
+                            onClick={() => void openTrackMenu(track)}
+                          >
+                            <MoreIcon />
+                          </button>
+                        </div>
                       </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
+                      {state?.status === "album-only" && (
+                        <div className="album-only-notice" role="status">
+                          <span>{state.message}</span>
+                          {bestTorrent && !albumAdded && !fullAlbumInLibrary && (
+                            <button
+                              type="button"
+                              className="sp-btn-sm"
+                              disabled={addingAlbum}
+                              onClick={() => void addFullAlbum()}
+                            >
+                              {addingAlbum ? "Adding…" : "Add full album"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
           )}
 
           {query && (

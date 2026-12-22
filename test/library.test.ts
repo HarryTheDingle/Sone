@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAlbums, parseAlbumName, parseTrackName, sortAlbums } from "../src/worker/library";
+import { buildAlbums, buildEasynewsAlbums, collateAlbums, parseAlbumName, parseTrackName, sortAlbums } from "../src/worker/library";
 import type { TorboxItem } from "../src/worker/torbox";
 
 function item(files: string[], extra: Partial<TorboxItem> = {}): TorboxItem {
@@ -69,5 +69,29 @@ describe("buildAlbums", () => {
   it("names a single loose file after the download, and marks formats browsers can't play", () => {
     const [album] = buildAlbums("webdl", [item(["song.wma"], { name: "A - B.wma" })]);
     expect(album).toMatchObject({ artist: "A", title: "B", tracks: [{ playable: false, format: "WMA" }] });
+  });
+
+  it("prefers a full TorBox album over a single saved Easynews FLAC track when collating", () => {
+    const torbox = buildAlbums("torrents", [item(["Portishead - Dummy/01 Mysterons.mp3", "Portishead - Dummy/02 Sour Times.mp3"])]);
+    const easynews = buildEasynewsAlbums([
+      {
+        id: "en-1",
+        title: "Glory Box",
+        artist: "Portishead",
+        album: "Dummy",
+        year: 1994,
+        artUrl: null,
+        filename: "11 Glory Box.flac",
+        format: "FLAC",
+        sizeBytes: 30_000_000,
+        duration: null,
+        directUrl: "https://members.easynews.com/dl/tok",
+        addedAt: 1,
+      },
+    ]);
+    const collated = collateAlbums([...easynews, ...torbox]);
+    expect(collated).toHaveLength(1);
+    expect(collated[0]!.id).toContain("torrents-");
+    expect(collated[0]!.tracks).toHaveLength(2);
   });
 });

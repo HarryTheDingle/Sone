@@ -40,6 +40,8 @@ export function SongMenu({ song, player, say, onClose }: Props) {
     close();
   }
 
+  const liked = (personal.favourites ?? []).includes(track.id);
+
   return (
     <dialog
       ref={dialog}
@@ -53,6 +55,15 @@ export function SongMenu({ song, player, say, onClose }: Props) {
           <Sleeve album={album} />
           <SongNames title={track.title} detail={album.artist ?? album.title} />
         </div>
+        <button
+          onClick={() => {
+            personal.toggleFavourite(song);
+            say(liked ? "Removed from Liked Songs." : "Saved to Liked Songs.");
+            close();
+          }}
+        >
+          {liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
+        </button>
         <button onClick={() => queue(player.playNext, "Playing next.")}>Play next</button>
         <button onClick={() => queue(player.addToQueue, "Added to the queue.")}>Add to queue</button>
         <a href={albumLink(album.id)} onClick={close}>Go to album</a>
