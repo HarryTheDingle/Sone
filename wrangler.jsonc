@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-17",
   // Variables and secrets are set in the Cloudflare dashboard, so a deploy must not clear them.
   "keep_vars": true,
+  // Pull request builds need this block. Previews get no secrets, so they refuse every visitor.
+  "previews": {},
   "observability": { "enabled": true },
   "assets": {
     "directory": "./dist",
