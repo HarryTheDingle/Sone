@@ -6,15 +6,10 @@ A private web app for playing the music saved in your TorBox account. It runs on
 
 1. In Cloudflare, go to **Workers & Pages > Create application > GitHub** and choose this repository. Set the build command to `npm run build` and keep the deploy command as `npx wrangler deploy`. The Worker must be named `debridspot`.
 2. Open the Worker's **Access** tab, choose **Protect this Worker behind Access**, then **All traffic**. In Zero Trust, edit the new application's policy so it allows only the email addresses that should get in, and add **One-time PIN** as a login method.
-3. In the Worker's **Settings > Variables and Secrets**, add:
+3. In the Worker's **Settings > Variables and Secrets**, add a secret called `TORBOX_API_KEY` with the API key from your TorBox settings.
+4. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN` to your Zero Trust team domain and `ACCESS_AUD` to the Access application's audience (AUD) tag, found under its **Additional settings**. If you recreate the Access application, update `ACCESS_AUD`.
 
-| Name | Type | Value |
-| --- | --- | --- |
-| `TORBOX_API_KEY` | Secret | The API key from your TorBox settings |
-| `ACCESS_TEAM_DOMAIN` | Text | Your Zero Trust team domain, such as `yourteam.cloudflareaccess.com` |
-| `ACCESS_AUD` | Text | The audience (AUD) tag of the Access application from step 2 |
-
-The app refuses every visitor until the two Access values are set.
+The app refuses every visitor without a valid sign-in for that Access application.
 
 ## Work on it
 
