@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
-import { DiscoverArtistPage, DiscoverPage } from "./DiscoverPage";
+import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage } from "./DiscoverPage";
+import { HomePage } from "./HomePage";
+import { BackIcon, ForwardIcon, RefreshIcon, SearchIcon } from "./icons";
 import { PlayerBar } from "./PlayerBar";
-import { artistsOf } from "./search";
 import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
 import { QueuePage } from "./QueuePage";
+import { artistsOf } from "./search";
 import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs, SearchPage } from "./Shelf";
+import { Sidebar } from "./Sidebar";
 import { SongMenu } from "./SongMenu";
 import { StatsPage } from "./StatsPage";
 import { useLibrary } from "./useLibrary";
@@ -26,44 +29,59 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
-  const isDiscover = route.page === "discover" || route.page === "discover-artist";
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
-      <div className="app">
-        <header>
-          <a className="wordmark" href="#">Debridspot</a>
-          <SearchBox route={route} />
-          <button className="text" onClick={() => reload(true)} disabled={loading}>
-            {loading ? "Checking TorBox…" : "Check for new music"}
-          </button>
-        </header>
-        <main>
-          {error && (
-            <div className="notice" role="alert">
-              <p>{error}</p>
-              <button className="text" onClick={() => reload(true)}>Try again</button>
-            </div>
-          )}
-          {!albums && !error && !isDiscover && <p className="notice">Loading your music…</p>}
-          {albums?.length === 0 && !isDiscover && (
-            <div className="notice">
-              <h1>No music here yet</h1>
-              <p>Save an album to TorBox, or head to <a className="text" href="#discover">Discover</a> to find music.</p>
-            </div>
-          )}
-          {(isDiscover || (albums && albums.length > 0)) && (
-            <Page
-              route={route}
-              albums={albums ?? []}
-              songs={songs}
-              player={player}
-              say={say}
-              onEdited={() => reload(false)}
-              onAdded={() => reload(true)}
-            />
-          )}
-        </main>
+      <div className={`app${player.track ? " has-player" : ""}`}>
+        <div className="shell">
+          <Sidebar route={route} />
+          <div className="stage">
+            <header className="topbar">
+              <div className="history-nav">
+                <button type="button" className="circle-btn" onClick={() => history.back()} aria-label="Go back">
+                  <BackIcon />
+                </button>
+                <button type="button" className="circle-btn" onClick={() => history.forward()} aria-label="Go forward">
+                  <ForwardIcon />
+                </button>
+              </div>
+              <SearchBox route={route} />
+              <button
+                type="button"
+                className="sync-btn"
+                onClick={() => reload(true)}
+                disabled={loading}
+                title="Refresh TorBox library"
+              >
+                <RefreshIcon />
+                <span>{loading ? "Syncing…" : "Sync"}</span>
+              </button>
+            </header>
+
+            <main>
+              {error && (
+                <div className="notice" role="alert">
+                  <p>{error}</p>
+                  <button className="secondary" onClick={() => reload(true)}>Try again</button>
+                </div>
+              )}
+              {!albums && !error && route.page !== "discover" && route.page !== "discover-artist" && route.page !== "discover-album" && (
+                <p className="notice">Loading your library…</p>
+              )}
+              {(albums !== null || route.page === "discover" || route.page === "discover-artist" || route.page === "discover-album") && (
+                <Page
+                  route={route}
+                  albums={albums ?? []}
+                  songs={songs}
+                  player={player}
+                  say={say}
+                  onEdited={() => reload(false)}
+                  onAdded={() => reload(true)}
+                />
+              )}
+            </main>
+          </div>
+        </div>
         <p className="message" role="status">{message}</p>
         <PlayerBar player={player} />
         {menuSong && <SongMenu song={menuSong} player={player} say={say} onClose={() => setMenuSong(null)} />}
@@ -84,11 +102,17 @@ interface PageProps {
 
 function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProps) {
   const playingId = player.album?.id;
+  if (route.page === "home") {
+    return <HomePage albums={albums} songs={songs} player={player} />;
+  }
   if (route.page === "discover") {
     return <DiscoverPage albums={albums} player={player} say={say} onAdded={onAdded} />;
   }
   if (route.page === "discover-artist") {
     return <DiscoverArtistPage id={route.id} albums={albums} player={player} say={say} onAdded={onAdded} />;
+  }
+  if (route.page === "discover-album") {
+    return <DiscoverAlbumPage id={route.id} albums={albums} player={player} say={say} onAdded={onAdded} />;
   }
   if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
   if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;
@@ -124,7 +148,7 @@ function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProp
   return (
     <>
       <LibraryTabs page="albums" />
-      <AlbumGrid albums={albums} playingId={playingId} />
+      <AlbumGrid albums={albums} playingId={playingId} player={player} />
     </>
   );
 }
@@ -145,14 +169,17 @@ function SearchBox({ route }: { route: Route }) {
   }
 
   return (
-    <input
-      type="search"
-      className="search"
-      placeholder="Search your music"
-      aria-label="Search your music"
-      value={text}
-      onChange={(event) => change(event.target.value)}
-    />
+    <label className="search-wrap">
+      <SearchIcon />
+      <input
+        type="search"
+        className="search"
+        placeholder="Search your library…"
+        aria-label="Search your music"
+        value={text}
+        onChange={(event) => change(event.target.value)}
+      />
+    </label>
   );
 }
 

@@ -133,6 +133,7 @@ export async function searchEasynews(env: EasynewsEnv, query: string, limit = 30
           ? item.size
           : 0;
 
+    const targetToken = encodeTarget(directUrl);
     releases.push({
       id: hash,
       title: (item.subject ?? rawName).trim(),
@@ -140,23 +141,43 @@ export async function searchEasynews(env: EasynewsEnv, query: string, limit = 30
       format: rawExt.toUpperCase(),
       sizeBytes,
       duration: item.runtime ?? item["14"] ?? null,
-      streamUrl: `/api/easynews/stream?target=${encodeURIComponent(encodeTarget(directUrl))}`,
+      streamUrl: `/api/easynews/stream?target=${encodeURIComponent(targetToken)}`,
+      targetToken,
     });
   }
 
   return releases;
 }
 
-/**
- * Proxies an Easynews audio file with Range support so Easynews credentials
- * stay on the Worker and never reach the browser.
- */
-export async function streamEasynews(env: EasynewsEnv, request: Request, targetToken: string): Promise<Response> {
-  if (!isEasynewsConfigured(env)) {
-    return Response.json({ error: "Easynews is not configured on this server." }, { status: 503 });
-  }
+export function validateEasynewsTarget(targetToken: string, env: EasynewsEnv): string | null {
   const decoded = decodeTarget(targetToken);
-  const target = decoded ? isAllowedEasynewsUrl(decoded, env) : null;
+  const parsed = decoded ? isAllowedEasynewsUrl(decoded, env) : null;
+  return parsed ? parsed.toString() : null;
+}
+
+/**
+ * Re-queries Easynews by filename/hash to obtain a fresh directUrl when a saved link expires.
+ */
+export async function resolveEasynewsDirectUrl(
+  env: EasynewsEnv,
+  id: string,
+  filename: string,
+): Promise<string | null> {
+  const results = await searchEasynews(env, filename.replace(/\.[a-z0-9]+$/i, ""), 20);
+  const exact = results.find((r) => r.id === id) ?? results.find((r) => r.filename.toLowerCase() === filename.toLowerCase());
+  if (!exact?.targetToken) return null;
+  return validateEasynewsTarget(exact.targetToken, env);
+}
+
+/**
+ * Proxies an Easynews audio URL with Range support so credentials never reach the browser.
+ */
+export async function streamEasynewsDirect(
+  env: EasynewsEnv,
+  request: Request,
+  directUrl: string,
+): Promise<Response | "expired"> {
+  const target = isAllowedEasynewsUrl(directUrl, env);
   if (!target) {
     return Response.json({ error: "Invalid Easynews stream target." }, { status: 400 });
   }
@@ -168,6 +189,9 @@ export async function streamEasynews(env: EasynewsEnv, request: Request, targetT
   if (range) headers["Range"] = range;
 
   const upstream = await fetch(target, { headers, redirect: "follow" });
+  if (upstream.status === 403 || upstream.status === 404 || upstream.status === 410) {
+    return "expired";
+  }
   if (!upstream.ok && upstream.status !== 206) {
     return Response.json({ error: "Easynews stream failed." }, { status: 502 });
   }
@@ -179,4 +203,23 @@ export async function streamEasynews(env: EasynewsEnv, request: Request, targetT
   }
   outHeaders.set("Cache-Control", "private, no-store");
   return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+}
+
+/**
+ * Proxies an Easynews audio file with Range support so Easynews credentials
+ * stay on the Worker and never reach the browser.
+ */
+export async function streamEasynews(env: EasynewsEnv, request: Request, targetToken: string): Promise<Response> {
+  if (!isEasynewsConfigured(env)) {
+    return Response.json({ error: "Easynews is not configured on this server." }, { status: 503 });
+  }
+  const directUrl = validateEasynewsTarget(targetToken, env);
+  if (!directUrl) {
+    return Response.json({ error: "Invalid Easynews stream target." }, { status: 400 });
+  }
+  const streamed = await streamEasynewsDirect(env, request, directUrl);
+  if (streamed === "expired") {
+    return Response.json({ error: "Easynews link expired." }, { status: 410 });
+  }
+  return streamed;
 }

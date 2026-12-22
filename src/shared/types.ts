@@ -11,12 +11,19 @@ export interface Track {
   url: string;
 }
 
+export interface AlbumVersion {
+  id: string;
+  format: string;
+  tracks: Track[];
+  download: Album["download"];
+}
+
 export interface Album {
   id: string;
   title: string;
   artist: string | null;
   year: number | null;
-  /** Best first. Any of them may fail to load. */
+  /** Tried in order: saved artwork from MusicBrainz, then an image file beside the tracks. */
   artUrls: string[];
   tracks: Track[];
   download: {
@@ -24,8 +31,12 @@ export interface Album {
     /** TorBox zips a whole item, so albums saved together download together. */
     albums: number;
   };
+  /** True while the album still needs an online lookup for artwork and details. */
   needsLookup: boolean;
+  /** True when someone has corrected the album's name or track titles by hand. */
   edited: boolean;
+  /** Alternate format copies (e.g. MP3 alongside FLAC) collated under this album. */
+  versions?: AlbumVersion[];
 }
 
 export interface Library {
@@ -48,6 +59,19 @@ export interface CatalogAlbum {
   year: number | null;
   type: string | null;
   artUrl: string;
+}
+
+export interface CatalogTrack {
+  id: string;
+  number: number;
+  disc: number;
+  title: string;
+  durationMs: number | null;
+}
+
+export interface CatalogAlbumDetail {
+  album: CatalogAlbum;
+  tracks: CatalogTrack[];
 }
 
 export interface DiscoverSearchResult {
@@ -88,6 +112,37 @@ export interface EasynewsRelease {
   sizeBytes: number;
   duration: string | null;
   streamUrl: string;
+  /** Encoded target token used to save this track to the Easynews library. */
+  targetToken?: string;
+}
+
+export interface SavedEasynewsTrack {
+  id: string;
+  title: string;
+  artist: string | null;
+  album: string;
+  year: number | null;
+  artUrl: string | null;
+  filename: string;
+  format: string;
+  sizeBytes: number;
+  duration: string | null;
+  directUrl: string;
+  addedAt: number;
+}
+
+export interface SaveEasynewsRequest {
+  id: string;
+  title: string;
+  artist?: string | null;
+  album?: string;
+  year?: number | null;
+  artUrl?: string | null;
+  filename: string;
+  format: string;
+  sizeBytes?: number;
+  duration?: string | null;
+  targetToken: string;
 }
 
 export interface ReleaseSearchResult {

@@ -1,20 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   AddDownloadResult,
   Album,
   CatalogAlbum,
+  CatalogAlbumDetail,
   CatalogArtistDetail,
+  CatalogTrack,
   DiscoverSearchResult,
   EasynewsRelease,
   ReleaseSearchResult,
   TorrentRelease,
 } from "../shared/types";
-import { LibraryTabs } from "./Shelf";
+import { CheckIcon, PlayIcon, PlusIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
 import { messageFrom, request } from "./useLibrary";
 import type { Player } from "./usePlayer";
 import type { Song } from "./useQueue";
-import { albumLink, discoverArtistLink } from "./useRoute";
+import { albumLink, discoverAlbumLink, discoverArtistLink } from "./useRoute";
 
 interface DiscoverProps {
   albums: Album[];
@@ -23,73 +25,98 @@ interface DiscoverProps {
   onAdded(): Promise<void>;
 }
 
+const QUALITY_RANK: Record<string, number> = {
+  FLAC: 100,
+  ALAC: 95,
+  WAV: 90,
+  OPUS: 75,
+  M4A: 70,
+  AAC: 70,
+  OGG: 65,
+  MP3: 60,
+};
+
+function rankTorrent(t: TorrentRelease): number {
+  const fmt = QUALITY_RANK[(t.format ?? "").toUpperCase()] ?? 30;
+  return (t.cached ? 1_000_000 : 0) + fmt * 1000 + Math.min(t.seeders, 999);
+}
+
+function rankEasynews(e: EasynewsRelease): number {
+  return (QUALITY_RANK[e.format.toUpperCase()] ?? 30) * 1000 + Math.min(e.sizeBytes / 1_000_000, 999);
+}
+
 export function DiscoverPage({ albums, player, say, onAdded }: DiscoverProps) {
   const [input, setInput] = useState("");
   const [catalog, setCatalog] = useState<DiscoverSearchResult | null>(null);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [releaseQuery, setReleaseQuery] = useState("");
-  const releaseRef = useRef<HTMLDivElement | null>(null);
-
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [directQuery, setDirectQuery] = useState("");
   const owned = useMemo(() => ownedLookup(albums), [albums]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const q = input.trim();
     if (!q) return;
-    setReleaseQuery(q);
-    setCatalogLoading(true);
-    setCatalogError(null);
+    setDirectQuery(q);
+    setLoading(true);
+    setError(null);
     try {
       const result = await request<DiscoverSearchResult>(`/api/discover/search?q=${encodeURIComponent(q)}&type=all`);
       setCatalog(result);
     } catch (cause) {
-      setCatalogError(messageFrom(cause, "Couldn't search MusicBrainz."));
+      setError(messageFrom(cause, "Couldn't search MusicBrainz."));
     } finally {
-      setCatalogLoading(false);
+      setLoading(false);
     }
-  }
-
-  function findForAlbum(album: CatalogAlbum) {
-    const q = [album.artist, album.title].filter(Boolean).join(" ");
-    setReleaseQuery(q);
-    requestAnimationFrame(() => releaseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   return (
     <div className="discover">
-      <LibraryTabs page="discover" />
-      <form className="discover-form" onSubmit={submit}>
-        <input
-          type="search"
-          placeholder="Search artists, albums, or releases…"
-          aria-label="Search for music to add"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <button className="primary" type="submit" disabled={catalogLoading || !input.trim()}>
-          {catalogLoading ? "Searching…" : "Search"}
-        </button>
-      </form>
+      <div className="discover-hero">
+        <h1>Discover</h1>
+        <form className="discover-form" onSubmit={submit}>
+          <input
+            type="search"
+            placeholder="Search artists, albums, or songs…"
+            aria-label="Search for music to add"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          <button className="primary" type="submit" disabled={loading || !input.trim()}>
+            {loading ? "Searching…" : "Search"}
+          </button>
+        </form>
+      </div>
 
-      {!catalog && !releaseQuery && (
+      {!catalog && !directQuery && (
         <p className="notice">
-          Search MusicBrainz for artists and discographies, check what’s already cached on TorBox, or stream audio
-          directly from Easynews.
+          Search for any artist or album to browse tracklists, add full albums via TorBox, or add &amp; stream
+          individual songs via Easynews.
         </p>
       )}
 
-      {catalogError && (
+      {error && (
         <p className="notice" role="alert">
-          {catalogError}
+          {error}
         </p>
       )}
 
       {catalog && (
         <div className="results">
+          {catalog.albums.length > 0 && (
+            <section className="home-section">
+              <div className="section-head">
+                <h2>Albums</h2>
+              </div>
+              <CatalogAlbumGrid albums={catalog.albums} owned={owned} />
+            </section>
+          )}
+
           {catalog.artists.length > 0 && (
-            <section>
-              <h2>Artists</h2>
+            <section className="home-section">
+              <div className="section-head">
+                <h2>Artists</h2>
+              </div>
               <ul className="artists">
                 {catalog.artists.map((artist) => (
                   <li key={artist.id}>
@@ -105,35 +132,25 @@ export function DiscoverPage({ albums, player, say, onAdded }: DiscoverProps) {
               </ul>
             </section>
           )}
-
-          {catalog.albums.length > 0 && (
-            <section>
-              <h2>Albums</h2>
-              <CatalogAlbumGrid albums={catalog.albums} owned={owned} onFindReleases={findForAlbum} />
-            </section>
-          )}
         </div>
       )}
 
-      <div ref={releaseRef}>
-        {releaseQuery && <ReleasePanel query={releaseQuery} player={player} say={say} onAdded={onAdded} />}
-      </div>
+      {directQuery && (
+        <CollatedReleasePanel
+          query={directQuery}
+          player={player}
+          say={say}
+          onAdded={onAdded}
+        />
+      )}
     </div>
   );
 }
 
-export function DiscoverArtistPage({
-  id,
-  albums,
-  player,
-  say,
-  onAdded,
-}: DiscoverProps & { id: string }) {
+export function DiscoverArtistPage({ id, albums }: DiscoverProps & { id: string }) {
   const [detail, setDetail] = useState<CatalogArtistDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [releaseQuery, setReleaseQuery] = useState("");
-  const releaseRef = useRef<HTMLDivElement | null>(null);
   const owned = useMemo(() => ownedLookup(albums), [albums]);
 
   useEffect(() => {
@@ -155,87 +172,324 @@ export function DiscoverArtistPage({
     };
   }, [id]);
 
-  function findForAlbum(album: CatalogAlbum) {
-    const q = [album.artist ?? detail?.artist.name, album.title].filter(Boolean).join(" ");
-    setReleaseQuery(q);
-    requestAnimationFrame(() => releaseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  }
-
   return (
     <div className="discover">
-      <a className="back" href="#discover">
-        Discover
-      </a>
+      <a className="back" href="#discover">Discover</a>
       {loading && <p className="notice">Loading discography…</p>}
-      {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <p className="notice" role="alert">{error}</p>}
       {detail && (
         <>
-          <h1>{detail.artist.name}</h1>
-          {(detail.artist.disambiguation || detail.artist.country || detail.artist.tags.length > 0) && (
-            <p className="discover-meta">
-              {[detail.artist.disambiguation, detail.artist.country, ...detail.artist.tags].filter(Boolean).join(" · ")}
-            </p>
-          )}
-          <div className="album-actions">
-            <button
-              className="secondary"
-              type="button"
-              onClick={() => {
-                setReleaseQuery(detail.artist.name);
-                requestAnimationFrame(() => releaseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-              }}
-            >
-              Search all releases for {detail.artist.name}
-            </button>
+          <div className="artist-hero">
+            <span className="eyebrow">Artist</span>
+            <h1>{detail.artist.name}</h1>
+            {(detail.artist.disambiguation || detail.artist.country || detail.artist.tags.length > 0) && (
+              <p className="discover-meta">
+                {[detail.artist.disambiguation, detail.artist.country, ...detail.artist.tags].filter(Boolean).join(" · ")}
+              </p>
+            )}
           </div>
           {detail.albums.length > 0 ? (
-            <CatalogAlbumGrid albums={detail.albums} owned={owned} onFindReleases={findForAlbum} />
+            <section className="home-section">
+              <div className="section-head">
+                <h2>Discography</h2>
+              </div>
+              <CatalogAlbumGrid albums={detail.albums} owned={owned} />
+            </section>
           ) : (
             <p className="notice">No releases found for this artist on MusicBrainz.</p>
           )}
         </>
       )}
-      <div ref={releaseRef}>
-        {releaseQuery && <ReleasePanel query={releaseQuery} player={player} say={say} onAdded={onAdded} />}
-      </div>
     </div>
   );
 }
 
-function CatalogAlbumGrid({
-  albums,
-  owned,
-  onFindReleases,
-}: {
-  albums: CatalogAlbum[];
-  owned: Map<string, Album>;
-  onFindReleases(album: CatalogAlbum): void;
-}) {
+export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: DiscoverProps & { id: string }) {
+  const [detail, setDetail] = useState<CatalogAlbumDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [trackState, setTrackState] = useState<
+    Record<string, { status: "searching" | "added" | "album-only"; message?: string }>
+  >({});
+  const [addingAlbum, setAddingAlbum] = useState(false);
+  const [albumAdded, setAlbumAdded] = useState(false);
+  const [releases, setReleases] = useState<ReleaseSearchResult | null>(null);
+  const owned = useMemo(() => ownedLookup(albums), [albums]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setReleases(null);
+    request<CatalogAlbumDetail>(`/api/discover/albums/${encodeURIComponent(id)}`)
+      .then((data) => {
+        if (!cancelled) setDetail(data);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(messageFrom(cause, "Couldn't load album tracklist."));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const query = detail ? [detail.album.artist, detail.album.title].filter(Boolean).join(" ") : "";
+
+  useEffect(() => {
+    if (!query) return;
+    let cancelled = false;
+    request<ReleaseSearchResult>(`/api/search?q=${encodeURIComponent(query)}`)
+      .then((data) => {
+        if (!cancelled) setReleases(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
+
+  const bestTorrent = useMemo(() => {
+    if (!releases || releases.torrents.length === 0) return null;
+    return [...releases.torrents].sort((a, b) => rankTorrent(b) - rankTorrent(a))[0] ?? null;
+  }, [releases]);
+
+  const existing = detail ? owned.get(albumKey(detail.album.artist, detail.album.title)) : undefined;
+
+  async function addFullAlbum(target?: TorrentRelease | null) {
+    const pick = target ?? bestTorrent;
+    if (!pick?.magnet) {
+      say("No TorBox release found for this album yet.");
+      return;
+    }
+    setAddingAlbum(true);
+    try {
+      const res = await request<AddDownloadResult>("/api/torbox/add", "POST", {
+        type: "torrent",
+        magnet: pick.magnet,
+        name: pick.title,
+      });
+      setAlbumAdded(true);
+      say(res.detail || "Added full album to your library.");
+      void onAdded();
+    } catch (cause) {
+      say(messageFrom(cause, "Couldn't add album to TorBox."));
+    } finally {
+      setAddingAlbum(false);
+    }
+  }
+
+  async function addSingleTrack(track: CatalogTrack, playNow: boolean) {
+    if (!detail) return;
+    setTrackState((s) => ({ ...s, [track.id]: { status: "searching" } }));
+    try {
+      const q = [detail.album.artist, track.title].filter(Boolean).join(" ");
+      const res = await request<ReleaseSearchResult>(`/api/search?q=${encodeURIComponent(q)}`);
+      const bestEn = [...res.easynews].sort((a, b) => rankEasynews(b) - rankEasynews(a))[0];
+
+      if (bestEn?.targetToken) {
+        await request("/api/easynews/library", "POST", {
+          id: bestEn.id,
+          title: track.title,
+          artist: detail.album.artist,
+          album: detail.album.title,
+          year: detail.album.year,
+          artUrl: detail.album.artUrl,
+          filename: bestEn.filename,
+          format: bestEn.format,
+          sizeBytes: bestEn.sizeBytes,
+          duration: bestEn.duration,
+          targetToken: bestEn.targetToken,
+        });
+        setTrackState((s) => ({ ...s, [track.id]: { status: "added" } }));
+        say(`Added “${track.title}” to your library.`);
+        void onAdded();
+
+        if (playNow) {
+          const song = easynewsToSong(bestEn, {
+            title: track.title,
+            artist: detail.album.artist,
+            album: detail.album.title,
+            artUrl: detail.album.artUrl,
+            url: `/api/easynews/tracks/${encodeURIComponent(bestEn.id)}`,
+          });
+          player.play([song], song, discoverAlbumLink(detail.album.id));
+        }
+        return;
+      }
+
+      // Not found as a single song on Easynews -> inform user full album is needed on TorBox.
+      setTrackState((s) => ({
+        ...s,
+        [track.id]: {
+          status: "album-only",
+          message: "Single-song stream isn't on Easynews — add the full album via TorBox to play.",
+        },
+      }));
+    } catch (cause) {
+      setTrackState((s) => {
+        const next = { ...s };
+        delete next[track.id];
+        return next;
+      });
+      say(messageFrom(cause, "Couldn't look up that song."));
+    }
+  }
+
+  return (
+    <div className="discover">
+      <a className="back" href={detail?.album.artistId ? discoverArtistLink(detail.album.artistId) : "#discover"}>
+        {detail?.album.artist ? detail.album.artist : "Discover"}
+      </a>
+
+      {loading && <p className="notice">Loading album…</p>}
+      {error && <p className="notice" role="alert">{error}</p>}
+
+      {detail && (
+        <>
+          <div className="album-hero">
+            <div className="album-hero-art">
+              <Sleeve album={{ title: detail.album.title, artist: detail.album.artist, artUrls: [detail.album.artUrl] }} />
+            </div>
+            <div className="album-hero-info">
+              <span className="eyebrow">{detail.album.type ?? "Album"}</span>
+              <h1>{detail.album.title}</h1>
+              <p className="album-artist">
+                {detail.album.artistId ? (
+                  <a href={discoverArtistLink(detail.album.artistId)}>{detail.album.artist}</a>
+                ) : (
+                  detail.album.artist ?? "Unknown artist"
+                )}
+                {detail.album.year ? <span> · {detail.album.year}</span> : null}
+                {detail.tracks.length > 0 ? <span> · {detail.tracks.length} songs</span> : null}
+              </p>
+            </div>
+          </div>
+
+          <div className="album-actions">
+            {existing ? (
+              <a className="primary" href={albumLink(existing.id)}>
+                <CheckIcon />
+                In Your Library
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                disabled={addingAlbum || albumAdded || !bestTorrent}
+                onClick={() => void addFullAlbum()}
+              >
+                {albumAdded ? (
+                  <>
+                    <CheckIcon />
+                    Added to Library
+                  </>
+                ) : addingAlbum ? (
+                  "Adding album…"
+                ) : bestTorrent ? (
+                  <>
+                    <PlusIcon />
+                    Add Full Album{bestTorrent.cached ? " (Instant)" : ""}
+                  </>
+                ) : releases ? (
+                  "No TorBox release found"
+                ) : (
+                  "Checking TorBox…"
+                )}
+              </button>
+            )}
+          </div>
+
+          {detail.tracks.length > 0 && (
+            <ol className="tracks discover-tracks">
+              {detail.tracks.map((track) => {
+                const state = trackState[track.id];
+                return (
+                  <li key={track.id} className="discover-track-li">
+                    <div className="discover-track-row">
+                      <span className="track-number">{track.number}</span>
+                      <span className="track-title">{track.title}</span>
+                      <span className="track-duration">{formatMs(track.durationMs)}</span>
+                      <div className="discover-track-actions">
+                        <button
+                          type="button"
+                          className="icon-sm"
+                          title="Play song via Easynews"
+                          aria-label={`Play ${track.title}`}
+                          disabled={state?.status === "searching"}
+                          onClick={() => void addSingleTrack(track, true)}
+                        >
+                          <PlayIcon />
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-chip"
+                          disabled={state?.status === "searching" || state?.status === "added"}
+                          onClick={() => void addSingleTrack(track, false)}
+                        >
+                          {state?.status === "searching"
+                            ? "Finding…"
+                            : state?.status === "added"
+                              ? "Added"
+                              : "+ Add song"}
+                        </button>
+                      </div>
+                    </div>
+                    {state?.status === "album-only" && (
+                      <div className="album-only-notice" role="status">
+                        <span>{state.message}</span>
+                        {bestTorrent && !albumAdded && (
+                          <button
+                            type="button"
+                            className="sp-btn-sm"
+                            disabled={addingAlbum}
+                            onClick={() => void addFullAlbum()}
+                          >
+                            {addingAlbum ? "Adding…" : "Add full album"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          {query && (
+            <CollatedReleasePanel
+              query={query}
+              initialData={releases}
+              albumMeta={detail.album}
+              player={player}
+              say={say}
+              onAdded={onAdded}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function CatalogAlbumGrid({ albums, owned }: { albums: CatalogAlbum[]; owned: Map<string, Album> }) {
   return (
     <ul className="shelf">
       {albums.map((album) => {
         const existing = owned.get(albumKey(album.artist, album.title));
-        const subtitle = [album.artist, album.year ? String(album.year) : null, album.type].filter(Boolean).join(" · ");
+        const subtitle = [album.artist, album.year ? String(album.year) : null].filter(Boolean).join(" · ");
         return (
-          <li key={album.id} className="discover-card">
-            {existing ? (
-              <a href={albumLink(existing.id)}>
+          <li key={album.id} className="card">
+            <a href={existing ? albumLink(existing.id) : discoverAlbumLink(album.id)}>
+              <div className="card-art">
                 <Sleeve album={{ title: album.title, artist: album.artist, artUrls: [album.artUrl] }} />
-                <strong>{album.title}</strong>
-                <span>{subtitle}</span>
-                <span className="badge badge-owned">In library</span>
-              </a>
-            ) : (
-              <button type="button" className="discover-card-btn" onClick={() => onFindReleases(album)}>
-                <Sleeve album={{ title: album.title, artist: album.artist, artUrls: [album.artUrl] }} />
-                <strong>{album.title}</strong>
-                <span>{subtitle}</span>
-              </button>
-            )}
+                {existing && <span className="card-badge">In Library</span>}
+              </div>
+              <strong>{album.title}</strong>
+              <span>{subtitle}</span>
+            </a>
           </li>
         );
       })}
@@ -243,43 +497,70 @@ function CatalogAlbumGrid({
   );
 }
 
-function ReleasePanel({
+function CollatedReleasePanel({
   query,
+  initialData,
+  albumMeta,
   player,
   say,
   onAdded,
 }: {
   query: string;
+  initialData?: ReleaseSearchResult | null;
+  albumMeta?: CatalogAlbum;
   player: Player;
   say(message: string): void;
   onAdded(): Promise<void>;
 }) {
-  const [cachedOnly, setCachedOnly] = useState(false);
-  const [result, setResult] = useState<ReleaseSearchResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ReleaseSearchResult | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
+  const [showOthers, setShowOthers] = useState(false);
   const [adding, setAdding] = useState<Record<string, boolean>>({});
   const [added, setAdded] = useState<Record<string, boolean>>({});
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  const runSearch = useCallback(async (q: string, onlyCached: boolean) => {
+  const runSearch = useCallback(async (q: string) => {
     setLoading(true);
-    setError(null);
     try {
-      const data = await request<ReleaseSearchResult>(
-        `/api/search?q=${encodeURIComponent(q)}&cachedOnly=${onlyCached ? "true" : "false"}`,
-      );
+      const data = await request<ReleaseSearchResult>(`/api/search?q=${encodeURIComponent(q)}`);
       setResult(data);
-    } catch (cause) {
-      setError(messageFrom(cause, "Couldn't search releases."));
+    } catch {
+      // Quietly handled by empty state.
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void runSearch(query, cachedOnly);
-  }, [query, cachedOnly, runSearch]);
+    if (initialData !== undefined) {
+      setResult(initialData);
+      setLoading(!initialData);
+      return;
+    }
+    void runSearch(query);
+  }, [query, initialData, runSearch]);
+
+  const rankedTorrents = useMemo(
+    () => (result ? [...result.torrents].sort((a, b) => rankTorrent(b) - rankTorrent(a)) : []),
+    [result],
+  );
+  const bestTorrent = rankedTorrents[0] ?? null;
+  const otherTorrents = rankedTorrents.slice(1);
+
+  // Collate Easynews results by normalized title so we don't show duplicate FLAC/MP3 versions of the same track.
+  const collatedEasynews = useMemo(() => {
+    if (!result) return [];
+    const groups = new Map<string, EasynewsRelease[]>();
+    for (const item of result.easynews) {
+      const k = item.title
+        .toLowerCase()
+        .replace(/\b(flac|mp3|320|kbps|24bit|16bit|web|cd)\b/g, "")
+        .replace(/[^\p{L}\p{N}]/gu, "");
+      const list = groups.get(k) ?? [];
+      list.push(item);
+      groups.set(k, list);
+    }
+    return [...groups.values()].map((list) => list.sort((a, b) => rankEasynews(b) - rankEasynews(a))[0]!);
+  }, [result]);
 
   async function addTorrent(release: TorrentRelease) {
     if (!release.magnet || adding[release.id] || added[release.id]) return;
@@ -291,178 +572,198 @@ function ReleasePanel({
         name: release.title,
       });
       setAdded((s) => ({ ...s, [release.id]: true }));
-      say(res.detail || "Added to TorBox.");
+      say(res.detail || "Added album to TorBox.");
       void onAdded();
     } catch (cause) {
-      say(messageFrom(cause, "Couldn't add release to TorBox."));
+      say(messageFrom(cause, "Couldn't add to TorBox."));
     } finally {
       setAdding((s) => ({ ...s, [release.id]: false }));
     }
   }
 
-  function playEasynews(release: EasynewsRelease, all: EasynewsRelease[]) {
-    const toSong = (item: EasynewsRelease): Song => {
-      const track = {
-        id: `easynews-${item.id}`,
+  async function saveEasynews(item: EasynewsRelease) {
+    if (!item.targetToken || adding[item.id] || added[item.id]) return;
+    setAdding((s) => ({ ...s, [item.id]: true }));
+    try {
+      await request("/api/easynews/library", "POST", {
+        id: item.id,
         title: item.title,
-        disc: 1,
-        number: null,
+        artist: albumMeta?.artist ?? null,
+        album: albumMeta?.title ?? query,
+        year: albumMeta?.year ?? null,
+        artUrl: albumMeta?.artUrl ?? null,
+        filename: item.filename,
         format: item.format,
-        playable: true,
-        url: item.streamUrl,
-      };
-      const album: Album = {
-        id: `easynews-${item.id}`,
-        title: query,
-        artist: "Easynews",
-        year: null,
-        artUrls: [],
-        tracks: [track],
-        download: { url: item.streamUrl, albums: 1 },
-        needsLookup: false,
-        edited: false,
-      };
-      return { album, track };
-    };
-    const queue = all.map(toSong);
-    const first = queue.find((s) => s.track.id === `easynews-${release.id}`) ?? queue[0];
+        sizeBytes: item.sizeBytes,
+        duration: item.duration,
+        targetToken: item.targetToken,
+      });
+      setAdded((s) => ({ ...s, [item.id]: true }));
+      say(`Saved “${item.title}” to your library.`);
+      void onAdded();
+    } catch (cause) {
+      say(messageFrom(cause, "Couldn't save track to library."));
+    } finally {
+      setAdding((s) => ({ ...s, [item.id]: false }));
+    }
+  }
+
+  function playEasynews(item: EasynewsRelease) {
+    const queue = collatedEasynews.map((e) =>
+      easynewsToSong(e, {
+        title: e.title,
+        artist: albumMeta?.artist ?? "Easynews",
+        album: albumMeta?.title ?? query,
+        artUrl: albumMeta?.artUrl ?? null,
+        url: e.streamUrl,
+      }),
+    );
+    const first = queue.find((s) => s.track.id === `easynews-${item.id}`) ?? queue[0];
     if (first) player.play(queue, first, "#discover");
   }
 
+  if (loading) return <p className="notice">Checking TorBox &amp; Easynews…</p>;
+  if (!result || (rankedTorrents.length === 0 && collatedEasynews.length === 0)) return null;
+
   return (
     <section className="releases">
-      <div className="releases-head">
-        <h2>Releases for “{query}”</h2>
-        <div className="releases-controls">
-          <button
-            type="button"
-            className="secondary"
-            aria-pressed={cachedOnly}
-            onClick={() => setCachedOnly((v) => !v)}
-          >
-            Cached on TorBox only
-          </button>
-          {result && (
-            <span className="releases-sources">
-              Knaben: {result.sources.knaben} · TorBox cache: {result.sources.torboxCache} · Easynews:{" "}
-              {result.sources.easynews}
-            </span>
-          )}
+      {bestTorrent && (
+        <div className="release-group">
+          <div className="section-head">
+            <h2>Best Album Match (TorBox)</h2>
+            {otherTorrents.length > 0 && (
+              <button type="button" className="see-all" onClick={() => setShowOthers((v) => !v)}>
+                {showOthers ? "Hide other versions" : `${otherTorrents.length} other versions`}
+              </button>
+            )}
+          </div>
+          <ul className="release-list">
+            <TorrentRow
+              release={bestTorrent}
+              adding={Boolean(adding[bestTorrent.id])}
+              added={Boolean(added[bestTorrent.id])}
+              onAdd={() => void addTorrent(bestTorrent)}
+            />
+            {showOthers &&
+              otherTorrents.map((release) => (
+                <TorrentRow
+                  key={release.id}
+                  release={release}
+                  adding={Boolean(adding[release.id])}
+                  added={Boolean(added[release.id])}
+                  onAdd={() => void addTorrent(release)}
+                />
+              ))}
+          </ul>
         </div>
-      </div>
-
-      {loading && <p className="notice">Searching TorBox cache and Easynews…</p>}
-      {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
       )}
 
-      {!loading && result && (
-        <>
-          {result.torrents.length > 0 && (
-            <div className="release-group">
-              <h3>TorBox / Torrents ({result.torrents.length})</h3>
-              <ul className="release-list">
-                {result.torrents.map((release) => {
-                  const isExpanded = Boolean(expanded[release.id]);
-                  const isAdding = Boolean(adding[release.id]);
-                  const isAdded = Boolean(added[release.id]);
-                  return (
-                    <li key={release.id} className="release-item">
-                      <div className="release-main">
-                        <div className="release-info">
-                          <strong>{release.title}</strong>
-                          <div className="release-meta">
-                            {release.cached && <span className="badge badge-cached">Cached</span>}
-                            {release.format && <span className="badge">{release.format}</span>}
-                            <span>{formatBytes(release.sizeBytes)}</span>
-                            <span>{release.seeders} seeders</span>
-                            {release.tracker && <span>{release.tracker}</span>}
-                          </div>
-                        </div>
-                        <div className="release-actions">
-                          {release.files.length > 0 && (
-                            <button
-                              type="button"
-                              className="text"
-                              onClick={() => setExpanded((s) => ({ ...s, [release.id]: !s[release.id] }))}
-                            >
-                              {isExpanded ? "Hide files" : `Files (${release.files.length})`}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className={release.cached ? "primary" : "secondary"}
-                            disabled={!release.magnet || isAdding || isAdded}
-                            onClick={() => void addTorrent(release)}
-                          >
-                            {isAdded ? "Added ✓" : isAdding ? "Adding…" : "Add to Library"}
-                          </button>
-                        </div>
+      {collatedEasynews.length > 0 && (
+        <div className="release-group">
+          <div className="section-head">
+            <h2>Individual Songs (Easynews)</h2>
+          </div>
+          <ul className="release-list">
+            {collatedEasynews.slice(0, 12).map((item) => {
+              const isPlaying = player.track?.id === `easynews-${item.id}`;
+              const isAdded = Boolean(added[item.id]);
+              return (
+                <li key={item.id} className="release-item">
+                  <div className="release-main">
+                    <div className="release-info">
+                      <strong className={isPlaying ? "release-playing" : undefined}>{item.title}</strong>
+                      <div className="release-meta">
+                        <span>{formatBytes(item.sizeBytes)}</span>
+                        {item.duration && <span>{item.duration}</span>}
                       </div>
-                      {isExpanded && release.files.length > 0 && (
-                        <ul className="release-files">
-                          {release.files.map((file, idx) => (
-                            <li key={`${file.name}-${idx}`}>
-                              <span>{file.name}</span>
-                              <span>{formatBytes(file.sizeBytes)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {result.easynews.length > 0 && (
-            <div className="release-group">
-              <h3>Easynews ({result.easynews.length})</h3>
-              <ul className="release-list">
-                {result.easynews.map((release) => {
-                  const isPlaying = player.track?.id === `easynews-${release.id}`;
-                  return (
-                    <li key={release.id} className="release-item">
-                      <div className="release-main">
-                        <div className="release-info">
-                          <strong className={isPlaying ? "release-playing" : undefined}>{release.title}</strong>
-                          <div className="release-meta">
-                            <span className="badge">{release.format}</span>
-                            <span>{formatBytes(release.sizeBytes)}</span>
-                            {release.duration && <span>{release.duration}</span>}
-                          </div>
-                        </div>
-                        <div className="release-actions">
-                          <button
-                            type="button"
-                            className="primary"
-                            onClick={() => playEasynews(release, result.easynews)}
-                          >
-                            {isPlaying ? "Playing" : "Play"}
-                          </button>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {result.torrents.length === 0 && result.easynews.length === 0 && (
-            <p className="notice">
-              {cachedOnly
-                ? "No cached releases found on TorBox for this query. Try turning off “Cached on TorBox only”."
-                : "No audio releases found for this query."}
-            </p>
-          )}
-        </>
+                    </div>
+                    <div className="release-actions">
+                      <button type="button" className="icon-sm" onClick={() => playEasynews(item)} aria-label={`Play ${item.title}`}>
+                        <PlayIcon />
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={!item.targetToken || Boolean(adding[item.id]) || isAdded}
+                        onClick={() => void saveEasynews(item)}
+                      >
+                        {isAdded ? "Saved" : adding[item.id] ? "Saving…" : "+ Library"}
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </section>
   );
+}
+
+function TorrentRow({
+  release,
+  adding,
+  added,
+  onAdd,
+}: {
+  release: TorrentRelease;
+  adding: boolean;
+  added: boolean;
+  onAdd(): void;
+}) {
+  return (
+    <li className="release-item">
+      <div className="release-main">
+        <div className="release-info">
+          <strong>{release.title}</strong>
+          <div className="release-meta">
+            {release.cached && <span className="badge badge-cached">Instant · Cached</span>}
+            {release.format && <span className="badge">{release.format}</span>}
+            <span>{formatBytes(release.sizeBytes)}</span>
+            <span>{release.seeders} seeders</span>
+          </div>
+        </div>
+        <div className="release-actions">
+          <button
+            type="button"
+            className={release.cached ? "primary" : "secondary"}
+            disabled={!release.magnet || adding || added}
+            onClick={onAdd}
+          >
+            {added ? "Added" : adding ? "Adding…" : "Add Album"}
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function easynewsToSong(
+  item: EasynewsRelease,
+  meta: { title: string; artist: string | null; album: string; artUrl: string | null; url: string },
+): Song {
+  const track = {
+    id: `easynews-${item.id}`,
+    title: meta.title,
+    disc: 1,
+    number: null,
+    format: item.format,
+    playable: true,
+    url: meta.url,
+  };
+  const album: Album = {
+    id: `easynews-${item.id}`,
+    title: meta.album,
+    artist: meta.artist,
+    year: null,
+    artUrls: meta.artUrl ? [meta.artUrl] : [],
+    tracks: [track],
+    download: { url: meta.url, albums: 1 },
+    needsLookup: false,
+    edited: false,
+  };
+  return { album, track };
 }
 
 function ownedLookup(albums: Album[]): Map<string, Album> {
@@ -480,6 +781,12 @@ function albumKey(artist: string | null, title: string): string {
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]/gu, "");
   return `${clean(artist)}::${clean(title)}`;
+}
+
+function formatMs(ms: number | null): string {
+  if (!ms || ms <= 0) return "";
+  const total = Math.floor(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
 function formatBytes(bytes: number): string {

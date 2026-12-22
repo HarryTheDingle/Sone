@@ -1,17 +1,47 @@
 import type { Album } from "../shared/types";
+import { PlayIcon } from "./icons";
 import { search } from "./search";
 import { Sleeve } from "./Sleeve";
 import { SongList } from "./Songs";
 import type { Player } from "./usePlayer";
 import { albumLink, artistLink, searchLink } from "./useRoute";
 
-export function AlbumGrid({ albums, playingId }: { albums: Album[]; playingId?: string }) {
+export function AlbumGrid({
+  albums,
+  playingId,
+  player,
+}: {
+  albums: Album[];
+  playingId?: string;
+  player?: Player;
+}) {
+  function playAlbum(album: Album, event: React.MouseEvent) {
+    if (!player) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const queue = album.tracks.map((track) => ({ album, track }));
+    const first = queue.find((s) => s.track.playable);
+    if (first) player.play(queue, first, albumLink(album.id));
+  }
+
   return (
     <ul className="shelf">
       {albums.map((album) => (
-        <li key={album.id}>
+        <li key={album.id} className="card">
           <a href={albumLink(album.id)} aria-current={playingId === album.id || undefined}>
-            <Sleeve album={album} />
+            <div className="card-art">
+              <Sleeve album={album} />
+              {player && (
+                <button
+                  type="button"
+                  className="fab-play"
+                  aria-label={`Play ${album.title}`}
+                  onClick={(e) => playAlbum(album, e)}
+                >
+                  <PlayIcon />
+                </button>
+              )}
+            </div>
             <strong>{album.title}</strong>
             <span>{album.artist ?? "Unknown artist"}</span>
           </a>
@@ -22,18 +52,19 @@ export function AlbumGrid({ albums, playingId }: { albums: Album[]; playingId?: 
 }
 
 const TABS = [
-  { page: "albums", href: "#", label: "Albums" },
+  { page: "albums", href: "#albums", label: "Albums" },
   { page: "artists", href: "#artists", label: "Artists" },
   { page: "playlists", href: "#playlists", label: "Playlists" },
   { page: "stats", href: "#stats", label: "Stats" },
-  { page: "discover", href: "#discover", label: "Discover" },
 ] as const;
 
 export function LibraryTabs({ page }: { page: (typeof TABS)[number]["page"] }) {
   return (
     <nav className="tabs" aria-label="Library">
       {TABS.map((tab) => (
-        <a key={tab.page} href={tab.href} aria-current={page === tab.page ? "page" : undefined}>{tab.label}</a>
+        <a key={tab.page} href={tab.href} aria-current={page === tab.page ? "page" : undefined}>
+          {tab.label}
+        </a>
       ))}
     </nav>
   );
@@ -77,8 +108,15 @@ export function SearchPage({ query, albums, player }: { query: string; albums: A
   const nothing = !found.artists.length && !found.albums.length && !found.songs.length;
   return (
     <div className="results">
-      <h1>{nothing ? `Nothing matches “${query}”` : `Results for “${query}”`}</h1>
-      {nothing && <p className="notice">Search looks at the artists, albums and songs you've saved.</p>}
+      <div className="section-head">
+        <h1>{nothing ? `Nothing in your library matches “${query}”` : `Results for “${query}”`}</h1>
+        <a className="secondary" href="#discover">Search Discover instead</a>
+      </div>
+      {nothing && (
+        <p className="notice">
+          Library search checks saved music. Use <a className="sp-link" href="#discover">Discover</a> to find and add new albums or songs.
+        </p>
+      )}
       {found.artists.length > 0 && (
         <section>
           <h2>Artists</h2>
@@ -88,7 +126,7 @@ export function SearchPage({ query, albums, player }: { query: string; albums: A
       {found.albums.length > 0 && (
         <section>
           <h2>Albums</h2>
-          <AlbumGrid albums={found.albums} playingId={player.album?.id} />
+          <AlbumGrid albums={found.albums} playingId={player.album?.id} player={player} />
         </section>
       )}
       {found.songs.length > 0 && (

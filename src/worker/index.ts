@@ -1,13 +1,29 @@
 import { applyDetails, type AlbumDetails } from "../shared/details";
-import type { AddDownloadRequest, AddDownloadResult, Library, ReleaseSearchResult, Source } from "../shared/types";
+import type {
+  AddDownloadRequest,
+  AddDownloadResult,
+  Library,
+  ReleaseSearchResult,
+  SavedEasynewsTrack,
+  SaveEasynewsRequest,
+  Source,
+} from "../shared/types";
 import { lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
 import { authenticate, type AuthEnv } from "./auth";
-import { isEasynewsConfigured, searchEasynews, streamEasynews, type EasynewsEnv } from "./easynews";
+import {
+  isEasynewsConfigured,
+  resolveEasynewsDirectUrl,
+  searchEasynews,
+  streamEasynews,
+  streamEasynewsDirect,
+  validateEasynewsTarget,
+  type EasynewsEnv,
+} from "./easynews";
 import { BadRequest, readBody } from "./input";
 import { searchKnaben, type KnabenEnv } from "./knaben";
-import { buildAlbums, sortAlbums } from "./library";
+import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./library";
 import { listener, type ListenerEnv } from "./listener";
-import { getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
+import { getAlbumDetail, getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
 import {
   checkCachedTorrents,
   createTorrent,
@@ -30,6 +46,9 @@ const SOURCES: Source[] = ["torrents", "webdl", "usenet"];
 const FILE_ROUTE = /^\/api\/files\/(torrents|webdl|usenet)\/(\d+)\/(\d+)$/;
 const DOWNLOAD_ROUTE = /^\/api\/downloads\/(torrents|webdl|usenet)\/(\d+)$/;
 const DISCOVER_ARTIST_ROUTE = /^\/api\/discover\/artists\/([^/]+)$/;
+const DISCOVER_ALBUM_ROUTE = /^\/api\/discover\/albums\/([^/]+)$/;
+const EASYNEWS_TRACK_ROUTE = /^\/api\/easynews\/tracks\/([^/]+)$/;
+const EASYNEWS_LIBRARY_DELETE_ROUTE = /^\/api\/easynews\/library\/([^/]+)$/;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -66,6 +85,10 @@ export default {
       if (artistMatch) {
         return json(await getArtistDetail(env, decodeURIComponent(artistMatch[1]!)));
       }
+      const albumMatch = url.pathname.match(DISCOVER_ALBUM_ROUTE);
+      if (albumMatch) {
+        return json(await getAlbumDetail(env, decodeURIComponent(albumMatch[1]!)));
+      }
       if (url.pathname === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
         const cachedOnly = url.searchParams.get("cachedOnly") === "true" || url.searchParams.get("cachedOnly") === "1";
@@ -74,6 +97,10 @@ export default {
       if (url.pathname === "/api/easynews/stream") {
         const target = url.searchParams.get("target") ?? "";
         return await streamEasynews(env, request, target);
+      }
+      const easynewsTrackMatch = url.pathname.match(EASYNEWS_TRACK_ROUTE);
+      if (easynewsTrackMatch) {
+        return await streamSavedEasynewsTrack(env, request, decodeURIComponent(easynewsTrackMatch[1]!));
       }
 
       const file = url.pathname.match(FILE_ROUTE);
@@ -114,6 +141,14 @@ async function change(request: Request, url: URL, env: Env): Promise<Response> {
     return noContent();
   }
   if (route === "POST /api/torbox/add") return await handleAddDownload(request, env);
+  if (route === "POST /api/easynews/library") return await handleSaveEasynewsTrack(request, env);
+  if (request.method === "DELETE") {
+    const match = url.pathname.match(EASYNEWS_LIBRARY_DELETE_ROUTE);
+    if (match) {
+      await store(env).removeEasynewsTrack(decodeURIComponent(match[1]!));
+      return noContent();
+    }
+  }
   return problem(405, "Method not allowed.");
 }
 
@@ -127,9 +162,74 @@ async function savedDetails(env: Env): Promise<Record<string, AlbumDetails>> {
   }
 }
 
+async function savedEasynewsTracks(env: Env): Promise<SavedEasynewsTrack[]> {
+  try {
+    const s = store(env) as { listEasynewsTracks?: () => Promise<SavedEasynewsTrack[]> };
+    return s.listEasynewsTracks ? await s.listEasynewsTracks() : [];
+  } catch (error) {
+    console.error("Couldn't read saved Easynews tracks", error);
+    return [];
+  }
+}
+
+async function handleSaveEasynewsTrack(request: Request, env: Env): Promise<Response> {
+  const body = (await readBody(request)) as Partial<SaveEasynewsRequest>;
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const filename = typeof body.filename === "string" ? body.filename.trim() : "";
+  const format = typeof body.format === "string" ? body.format.trim().toUpperCase() : "";
+  const targetToken = typeof body.targetToken === "string" ? body.targetToken.trim() : "";
+
+  if (!id || !title || !filename || !format || !targetToken) {
+    return problem(400, "Missing required Easynews track fields.");
+  }
+  const directUrl = validateEasynewsTarget(targetToken, env);
+  if (!directUrl) {
+    return problem(400, "Invalid Easynews target URL.");
+  }
+
+  const track: SavedEasynewsTrack = {
+    id,
+    title,
+    artist: typeof body.artist === "string" ? body.artist.trim() || null : null,
+    album: typeof body.album === "string" && body.album.trim() ? body.album.trim() : "Easynews Tracks",
+    year: typeof body.year === "number" ? body.year : null,
+    artUrl: typeof body.artUrl === "string" ? body.artUrl.trim() || null : null,
+    filename,
+    format,
+    sizeBytes: typeof body.sizeBytes === "number" ? body.sizeBytes : 0,
+    duration: typeof body.duration === "string" ? body.duration : null,
+    directUrl,
+    addedAt: Date.now(),
+  };
+  await store(env).saveEasynewsTrack(track);
+  return json({ ok: true, track }, 201);
+}
+
+async function streamSavedEasynewsTrack(env: Env, request: Request, trackId: string): Promise<Response> {
+  if (!isEasynewsConfigured(env)) {
+    return problem(503, "Easynews is not configured on this server.");
+  }
+  const track = await store(env).getEasynewsTrack(trackId);
+  if (!track) return problem(404, "Saved Easynews track not found.");
+
+  const firstTry = await streamEasynewsDirect(env, request, track.directUrl);
+  if (firstTry !== "expired") return firstTry;
+
+  // Auto-refresh expired Easynews URL by re-searching for the file hash/name.
+  const freshUrl = await resolveEasynewsDirectUrl(env, track.id, track.filename);
+  if (!freshUrl) return problem(404, "Easynews track is no longer available.");
+  await store(env).saveEasynewsTrack({ ...track, directUrl: freshUrl });
+
+  const retry = await streamEasynewsDirect(env, request, freshUrl);
+  if (retry === "expired") return problem(502, "Easynews stream failed after refresh.");
+  return retry;
+}
+
 async function library(env: Env, fresh: boolean): Promise<Library> {
-  const [details, ...lists] = await Promise.all([
+  const [details, easynewsTracks, ...lists] = await Promise.all([
     savedDetails(env),
+    savedEasynewsTracks(env),
     ...SOURCES.map(async (source) => {
       try {
         return buildAlbums(source, await listItems(env, source, fresh));
@@ -142,11 +242,11 @@ async function library(env: Env, fresh: boolean): Promise<Library> {
       }
     }),
   ]);
-  const albums = lists.flat().map((album) => {
+  const rawAlbums = [...lists.flat(), ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
     const saved = details[album.id];
     return saved ? applyDetails(album, saved) : album;
   });
-  return { albums: sortAlbums(albums) };
+  return { albums: sortAlbums(collateAlbums(rawAlbums)) };
 }
 
 async function searchReleases(env: Env, query: string, cachedOnly: boolean): Promise<ReleaseSearchResult> {

@@ -27,6 +27,8 @@ export interface Player {
   next(): void;
   previous(): void;
   seek(seconds: number): void;
+  volume: number;
+  setVolume(level: number): void;
 }
 
 export function usePlayer(): Player {
@@ -41,6 +43,7 @@ export function usePlayer(): Player {
   const [error, setError] = useState<string | null>(null);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [volume, setVolumeState] = useState(1);
 
   // A rejected play() is either an interrupted load or a failure the error event reports.
   const start = (audio: HTMLAudioElement) => void audio.play().catch(() => {});
@@ -157,6 +160,12 @@ export function usePlayer(): Player {
     seek(seconds) {
       if (audioRef.current) audioRef.current.currentTime = seconds;
       setTime(seconds);
+    },
+    volume,
+    setVolume(level) {
+      const clamped = Math.max(0, Math.min(1, level));
+      if (audioRef.current) audioRef.current.volume = clamped;
+      setVolumeState(clamped);
     },
   };
 }

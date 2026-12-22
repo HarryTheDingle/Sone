@@ -8,11 +8,16 @@ import worker, { ListenerStore, type Env } from "../src/worker/index";
 const SITE = "https://music.example.com";
 const access = { ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com", ACCESS_AUD: "aud-1" };
 const saved = new Map<string, AlbumDetails>();
+const easynewsSaved = new Map<string, import("../src/shared/types").SavedEasynewsTrack>();
 const library = {
   all: async () => Object.fromEntries(saved),
   get: async (id: string) => saved.get(id) ?? null,
   save: async (id: string, details: AlbumDetails) => void saved.set(id, details),
   remove: async (id: string) => void saved.delete(id),
+  listEasynewsTracks: async () => [...easynewsSaved.values()],
+  getEasynewsTrack: async (id: string) => easynewsSaved.get(id) ?? null,
+  saveEasynewsTrack: async (track: import("../src/shared/types").SavedEasynewsTrack) => void easynewsSaved.set(track.id, track),
+  removeEasynewsTrack: async (id: string) => void easynewsSaved.delete(id),
 };
 /** Runs the real store on Node's SQLite, one per person as in production. */
 const listeners = new Map<string, ListenerStore>();
@@ -38,6 +43,7 @@ beforeAll(async () => {
 afterEach(() => {
   vi.unstubAllGlobals();
   saved.clear();
+  easynewsSaved.clear();
   listeners.clear();
 });
 
@@ -299,6 +305,56 @@ describe("discover & search", () => {
     const evilTarget = btoa("https://evil.example/file.mp3").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const response = await get(`/api/easynews/stream?target=${evilTarget}`, envWithEasynews);
     expect(response.status).toBe(400);
+  });
+
+  it("collates duplicate FLAC and MP3 albums in /api/library, preferring FLAC first", async () => {
+    torbox((url) => ({
+      success: true,
+      data: url.pathname.includes("torrents")
+        ? [
+            { id: 1, name: "Portishead - Dummy [MP3]", download_finished: true, download_present: true, files: [{ id: 0, name: "Portishead - Dummy [MP3]/01 Mysterons.mp3" }] },
+            { id: 2, name: "Portishead - Dummy [FLAC]", download_finished: true, download_present: true, files: [{ id: 0, name: "Portishead - Dummy [FLAC]/01 Mysterons.flac" }] },
+          ]
+        : [],
+    }));
+    const body = (await (await get("/api/library")).json()) as {
+      albums: Array<{ title: string; tracks: Array<{ format: string }>; versions?: Array<{ format: string }> }>;
+    };
+    expect(body.albums).toHaveLength(1);
+    expect(body.albums[0]!.tracks[0]!.format).toBe("FLAC");
+    expect(body.albums[0]!.versions?.map((v) => v.format)).toEqual(["FLAC", "MP3"]);
+  });
+
+  it("saves Easynews tracks into the library and serves them in /api/library", async () => {
+    const targetToken = btoa("https://members.easynews.com/dl/abc.flac/song.flac")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const saveRes = await worker.fetch(
+      new Request("http://localhost/api/easynews/library", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+        body: JSON.stringify({
+          id: "en-1",
+          title: "Glory Box",
+          artist: "Portishead",
+          album: "Dummy",
+          filename: "01 Glory Box.flac",
+          format: "FLAC",
+          targetToken,
+        }),
+      }),
+      local,
+    );
+    expect(saveRes.status).toBe(201);
+
+    torbox(() => ({ success: true, data: [] }));
+    const lib = (await (await get("/api/library")).json()) as {
+      albums: Array<{ title: string; artist: string; tracks: Array<{ url: string }> }>;
+    };
+    expect(lib.albums).toHaveLength(1);
+    expect(lib.albums[0]).toMatchObject({ title: "Dummy", artist: "Portishead" });
+    expect(lib.albums[0]!.tracks[0]!.url).toBe("/api/easynews/tracks/en-1");
   });
 });
 

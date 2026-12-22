@@ -188,6 +188,57 @@ export async function getArtistDetail(env: MusicBrainzEnv, artistId: string): Pr
   return { artist, albums };
 }
 
+interface MBReleaseSummary {
+  id: string;
+  status?: string;
+}
+
+interface MBMedium {
+  position?: number;
+  tracks?: Array<{
+    id?: string;
+    number?: string;
+    position?: number;
+    title?: string;
+    length?: number | null;
+    recording?: { id?: string; title?: string; length?: number | null };
+  }>;
+}
+
+export async function getAlbumDetail(env: MusicBrainzEnv, releaseGroupId: string): Promise<import("../shared/types").CatalogAlbumDetail> {
+  if (!UUID_RE.test(releaseGroupId)) {
+    throw new MusicBrainzError(400, "Invalid MusicBrainz release-group ID.");
+  }
+  const rg = await fetchMB<ReleaseGroup & { releases?: MBReleaseSummary[] }>(
+    env,
+    `release-group/${releaseGroupId}`,
+    { inc: "artist-credits+releases" },
+  );
+  const album = toCatalogAlbum(rg);
+  const official = rg.releases?.find((r) => r.status === "Official") ?? rg.releases?.[0];
+  if (!official) {
+    return { album, tracks: [] };
+  }
+
+  const release = await fetchMB<{ media?: MBMedium[] }>(env, `release/${official.id}`, { inc: "recordings" });
+  const tracks: import("../shared/types").CatalogTrack[] = [];
+  for (const medium of release.media ?? []) {
+    const disc = medium.position ?? 1;
+    for (const t of medium.tracks ?? []) {
+      const title = t.title ?? t.recording?.title;
+      if (!title) continue;
+      tracks.push({
+        id: t.id ?? t.recording?.id ?? `${disc}-${t.position ?? tracks.length + 1}`,
+        number: t.position ?? (Number(t.number) || tracks.length + 1),
+        disc,
+        title,
+        durationMs: t.length ?? t.recording?.length ?? null,
+      });
+    }
+  }
+  return { album, tracks };
+}
+
 function creditName(group: ReleaseGroup): string {
   return (group["artist-credit"] ?? []).map((credit) => (credit.name ?? credit.artist?.name ?? "") + (credit.joinphrase ?? "")).join("");
 }

@@ -1,8 +1,18 @@
-import type { Album, Source, Track } from "../shared/types";
+import type { Album, AlbumVersion, SavedEasynewsTrack, Source, Track } from "../shared/types";
 import type { TorboxFile, TorboxItem } from "./torbox";
 
 const PLAYABLE = new Set(["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"]);
 const UNPLAYABLE = new Set(["wma", "ape", "wv", "aiff", "aif", "dsf", "dff"]);
+const QUALITY_RANK: Record<string, number> = {
+  FLAC: 100,
+  ALAC: 95,
+  WAV: 90,
+  OPUS: 75,
+  M4A: 70,
+  AAC: 70,
+  OGG: 65,
+  MP3: 60,
+};
 const IMAGE = /\.(jpe?g|png|webp)$/i;
 const COVER_NAME = /^(cover|folder|front|album|artwork)\b/i;
 const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*(\d{1,2})\b/i;
@@ -33,6 +43,100 @@ export function buildAlbums(source: Source, items: TorboxItem[]): Album[] {
       const folders = [...foldersOf(item)].filter(([, folder]) => folder.audio.length > 0);
       return folders.map(([key, folder]) => toAlbum(source, item, key, folder, folders.length));
     });
+}
+
+/** Groups saved Easynews tracks by artist + album into playable Album objects. */
+export function buildEasynewsAlbums(tracks: SavedEasynewsTrack[]): Album[] {
+  const groups = new Map<string, SavedEasynewsTrack[]>();
+  for (const track of tracks) {
+    const key = `${(track.artist ?? "").trim().toLowerCase()}::${track.album.trim().toLowerCase()}`;
+    const list = groups.get(key) ?? [];
+    list.push(track);
+    groups.set(key, list);
+  }
+
+  return [...groups.entries()].map(([key, list]) => {
+    const first = list[0]!;
+    const artUrls = [...new Set(list.map((t) => t.artUrl).filter((u): u is string => Boolean(u)))];
+    return {
+      id: `easynews-${hashKey(key)}`,
+      title: first.album,
+      artist: first.artist,
+      year: first.year,
+      artUrls,
+      tracks: list.map(
+        (t, idx): Track => ({
+          id: `easynews-${t.id}`,
+          title: t.title,
+          disc: 1,
+          number: idx + 1,
+          format: t.format.toUpperCase(),
+          playable: PLAYABLE.has(t.format.toLowerCase()),
+          url: `/api/easynews/tracks/${encodeURIComponent(t.id)}`,
+        }),
+      ),
+      download: { url: `/api/easynews/tracks/${encodeURIComponent(first.id)}`, albums: 1 },
+      needsLookup: artUrls.length === 0,
+      edited: false,
+    };
+  });
+}
+
+/**
+ * Collates duplicate format versions of the same album (e.g. FLAC + MP3),
+ * picking the highest-quality version as primary and attaching alternates in `versions`.
+ */
+export function collateAlbums(albums: Album[]): Album[] {
+  const groups = new Map<string, Album[]>();
+  for (const album of albums) {
+    const key = `${normalizeKey(album.artist)}::${normalizeKey(album.title)}`;
+    const list = groups.get(key) ?? [];
+    list.push(album);
+    groups.set(key, list);
+  }
+
+  return [...groups.values()].map((group) => {
+    if (group.length === 1) return group[0]!;
+    const ranked = [...group].sort((a, b) => albumQualityScore(b) - albumQualityScore(a));
+    const primary = ranked[0]!;
+    const artUrls = [...new Set(ranked.flatMap((a) => a.artUrls))];
+    const versions: AlbumVersion[] = ranked.map((a) => ({
+      id: a.id,
+      format: primaryFormatOf(a),
+      tracks: a.tracks,
+      download: a.download,
+    }));
+    return { ...primary, artUrls, versions };
+  });
+}
+
+function albumQualityScore(album: Album): number {
+  const playable = album.tracks.filter((t) => t.playable);
+  if (playable.length === 0) return 0;
+  const bestFormat = Math.max(...playable.map((t) => QUALITY_RANK[t.format.toUpperCase()] ?? 20));
+  return bestFormat * 1000 + playable.length;
+}
+
+function primaryFormatOf(album: Album): string {
+  const counts = new Map<string, number>();
+  for (const t of album.tracks) {
+    const fmt = t.format.toUpperCase();
+    counts.set(fmt, (counts.get(fmt) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "AUDIO";
+}
+
+function normalizeKey(text: string | null): string {
+  return (text ?? "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function hashKey(text: string): string {
+  let value = 2166136261;
+  for (const char of text) value = Math.imul(value ^ char.codePointAt(0)!, 16777619);
+  return (value >>> 0).toString(36);
 }
 
 export function sortAlbums(albums: Album[]): Album[] {
