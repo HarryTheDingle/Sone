@@ -1,0 +1,51 @@
+name: iPhone smoke test (temporary)
+on:
+  push:
+    branches: [claude/project-thread-sy24ev]
+permissions:
+  contents: write
+concurrency:
+  group: smoke
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Start a phone
+        run: |
+          device=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const all=Object.entries(d).filter(([k])=>k.includes("iOS")).flatMap(([,v])=>v).filter(x=>/^iPhone 1[67]( Pro)?$/.test(x.name));console.log(all.at(-1).udid)')
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+      - name: Build
+        run: |
+          set -o pipefail
+          npm ci
+          npm run app:build
+          cp dev/ios-smoke/smoke.js dist-app/smoke.js
+          sed -i '' 's#</body>#<script src="./smoke.js"></script></body>#' dist-app/index.html
+          npx cap sync ios
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true,"NSAllowsLocalNetworking":true}' ios/App/App/Info.plist
+          xcodebuild build -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination "id=$device" -derivedDataPath build SONE_SERVER=http://localhost:8787 MARKETING_VERSION=0.9.0 \
+            | xcbeautify --renderer github-actions
+      - name: Run
+        run: |
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/App.app
+          node dev/ios-smoke/runner.mjs
+      - name: Share what happened
+        if: always()
+        run: |
+          mkdir -p shots; touch shots/log.txt
+          while read -r line; do case "$line" in FAIL*) echo "::error::$line";; *) echo "::notice::$line";; esac; done < shots/log.txt
+          (cd shots && tar czf ../shots.tgz .)
+          gh release delete smoke-shots --yes 2>/dev/null || true
+          gh release create smoke-shots shots.tgz --draft --title "Smoke test (temporary)" --notes "Temporary"
