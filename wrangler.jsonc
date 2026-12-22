@@ -3,8 +3,11 @@
   "name": "debridspot",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-17",
-  // Variables and secrets are set in the Cloudflare dashboard, so a deploy must not clear them.
-  "keep_vars": true,
+  // Which Cloudflare Access sign-in to trust. Neither value is secret.
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "late-voice-d325.cloudflareaccess.com",
+    "ACCESS_AUD": "5639529e189f1b0d465e2662d043660d9add65aad2620e6705e4977cbb1a277b"
+  },
   // Pull request builds need this block. Previews get no secrets, so they refuse every visitor.
   "previews": {},
   "observability": { "enabled": true },
