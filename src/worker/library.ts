@@ -1,0 +1,155 @@
+import type { Album, Source, Track } from "../shared/types";
+import type { TorboxFile, TorboxItem } from "./torbox";
+
+const PLAYABLE = new Set(["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"]);
+const UNPLAYABLE = new Set(["wma", "ape", "wv", "aiff", "aif", "dsf", "dff"]);
+const IMAGE = /\.(jpe?g|png|webp)$/i;
+const COVER_NAME = /^(cover|folder|front|album|artwork)\b/i;
+const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*(\d{1,2})\b/i;
+const DISC_AND_TRACK = /^(\d)-(\d{2})[\s._-]+(?=\S)/;
+const NUMBER_THEN_MARK = /^(\d{1,3})(?:\s*[.)_]\s*|\s+-\s+|-(?=\D))(?=\S)/;
+const NUMBER_THEN_SPACE = /^(\d{1,3})\s+(?=\S)/;
+
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+interface Entry {
+  file: TorboxFile;
+  base: string;
+  ext: string;
+  disc: number | null;
+}
+
+interface Folder {
+  path: string[];
+  audio: Entry[];
+  images: TorboxFile[];
+}
+
+/** Turns TorBox items into albums, one for each folder that holds audio. */
+export function buildAlbums(source: Source, items: TorboxItem[]): Album[] {
+  return items
+    .filter((item) => item.download_finished && item.download_present)
+    .flatMap((item) => [...foldersOf(item)].map(([key, folder]) => toAlbum(source, item, key, folder)))
+    .filter((album) => album !== null);
+}
+
+export function sortAlbums(albums: Album[]): Album[] {
+  return albums.sort(
+    (a, b) =>
+      byName.compare(a.artist ?? a.title, b.artist ?? b.title) ||
+      (a.year ?? 0) - (b.year ?? 0) ||
+      byName.compare(a.title, b.title),
+  );
+}
+
+function foldersOf(item: TorboxItem): Map<string, Folder> {
+  const folders = new Map<string, Folder>();
+  for (const file of item.files ?? []) {
+    const path = file.name.split("/").filter(Boolean);
+    const fileName = path.pop() ?? file.name;
+    const discFolder = path.at(-1)?.match(DISC_FOLDER);
+    if (discFolder) path.pop();
+
+    const key = path.join("/");
+    let folder = folders.get(key);
+    if (!folder) folders.set(key, (folder = { path, audio: [], images: [] }));
+
+    const dot = fileName.lastIndexOf(".");
+    const ext = fileName.slice(dot + 1).toLowerCase();
+    if (dot > 0 && (PLAYABLE.has(ext) || UNPLAYABLE.has(ext))) {
+      const disc = discFolder ? Number(discFolder[1]) : null;
+      folder.audio.push({ file, base: fileName.slice(0, dot), ext, disc });
+    } else if (IMAGE.test(fileName)) {
+      folder.images.push(file);
+    }
+  }
+  return folders;
+}
+
+function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder): Album | null {
+  if (folder.audio.length === 0) return null;
+  const names = folder.path.length > 0 ? folder.path : [item.name.replace(/\.[a-z0-9]{2,4}$/i, "")];
+  const info = parseAlbumName(names.at(-1)!, names.at(-2));
+  const url = (file: TorboxFile) => `/api/files/${source}/${item.id}/${file.id}`;
+
+  // "99 Problems" keeps its number unless every track in the folder starts with one.
+  const allNumbered = folder.audio.length > 1 && folder.audio.every(({ base }) => /^\d/.test(base));
+  const tracks = folder.audio.map(
+    ({ file, base, ext, disc }): Track => ({
+      id: `${source}-${item.id}-${file.id}`,
+      ...parseTrackName(base, info.artist, allNumbered, disc),
+      format: ext.toUpperCase(),
+      playable: PLAYABLE.has(ext),
+      url: url(file),
+    }),
+  );
+  tracks.sort(
+    (a, b) =>
+      a.disc - b.disc ||
+      (a.number ?? Infinity) - (b.number ?? Infinity) ||
+      byName.compare(a.title, b.title),
+  );
+
+  const cover = folder.images.find((file) => COVER_NAME.test(file.name.split("/").at(-1)!)) ?? folder.images[0];
+  return {
+    id: `${source}-${item.id}-${key}`,
+    ...info,
+    artUrl: cover ? url(cover) : null,
+    tracks,
+  };
+}
+
+export function parseAlbumName(
+  raw: string,
+  parent?: string,
+): { title: string; artist: string | null; year: number | null } {
+  const spaced = raw.includes(" ") ? raw : raw.replaceAll("_", " ");
+  const year = spaced.match(/[([]((?:19|20)\d{2})[^)\]]*[)\]]/) ?? spaced.match(/(?:^|- )((?:19|20)\d{2})(?= - )/);
+  const parts = clean(spaced)
+    .split(/\s+[-–]\s+/)
+    .filter((part, i, all) => part && !(all.length > 1 && /^(19|20)\d{2}$/.test(part)));
+
+  let artist: string | null = null;
+  if (parts.length > 1) artist = parts.shift()!;
+  else if (parent) artist = clean(parent).replace(/\s*[-–]?\s*discography$/i, "") || null;
+
+  return { title: parts.join(" - ") || raw, artist, year: year ? Number(year[1]) : null };
+}
+
+/** Drops bracketed years and format notes such as [FLAC] or (320kbps). */
+function clean(name: string): string {
+  return name
+    .replace(/\[[^\]]*\]|\{[^}]*\}/g, " ")
+    .replace(/\((?:(?:19|20)\d{2}\b|[^)]*(?:flac|mp3|kbps|\d{2}-?bit|web|vinyl rip))[^)]*\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s-]+|[\s-]+$/g, "");
+}
+
+export function parseTrackName(
+  base: string,
+  artist: string | null,
+  allNumbered: boolean,
+  folderDisc: number | null,
+): Pick<Track, "title" | "disc" | "number"> {
+  let title = (base.includes(" ") ? base : base.replaceAll("_", " ")).trim();
+  let disc = folderDisc ?? 1;
+  let number: number | null = null;
+
+  const discAndTrack = title.match(DISC_AND_TRACK);
+  const spaced = title.match(NUMBER_THEN_SPACE);
+  const numbered =
+    title.match(NUMBER_THEN_MARK) ?? (spaced && (allNumbered || spaced[1]!.startsWith("0")) ? spaced : null);
+  if (discAndTrack) {
+    disc = folderDisc ?? Number(discAndTrack[1]);
+    number = Number(discAndTrack[2]);
+    title = title.slice(discAndTrack[0].length);
+  } else if (numbered) {
+    number = Number(numbered[1]);
+    title = title.slice(numbered[0].length);
+  }
+
+  if (artist && title.toLowerCase().startsWith(`${artist.toLowerCase()} - `)) {
+    title = title.slice(artist.length + 3).trim();
+  }
+  return { title, disc, number };
+}
