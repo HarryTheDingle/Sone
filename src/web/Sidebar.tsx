@@ -136,21 +136,27 @@ export function Sidebar({ route }: { route: Route }) {
           <HomeIcon />
           <span>Home</span>
         </a>
-        <a href="#discover" aria-current={isDiscover ? "page" : undefined}>
+        <a href="#discover" aria-current={isDiscover || route.page === "search" ? "page" : undefined}>
           <CompassIcon />
-          <span>Discover</span>
+          <span>Search</span>
         </a>
         <a href="#audiobooks" aria-current={route.page === "audiobooks" ? "page" : undefined}>
           <BookIcon />
-          <span>Books</span>
+          <span>Audiobooks</span>
         </a>
-        <a href="#albums" aria-current={route.page === "albums" || route.page === "artists" ? "page" : undefined}>
+        <a
+          href="#albums"
+          aria-current={
+            route.page === "albums" ||
+            route.page === "artists" ||
+            route.page === "playlists" ||
+            route.page === "favourites"
+              ? "page"
+              : undefined
+          }
+        >
           <LibraryIcon />
           <span>Library</span>
-        </a>
-        <a href="#playlists" aria-current={route.page === "playlists" || route.page === "favourites" ? "page" : undefined}>
-          <HeartFullIcon />
-          <span>Playlists</span>
         </a>
       </nav>
     </>

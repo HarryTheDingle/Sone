@@ -59,6 +59,87 @@ export async function searchOpenLibrary(query: string, limit = 16): Promise<Cata
     }));
 }
 
+interface ItunesAudiobook {
+  collectionName?: string;
+  artistName?: string;
+  artworkUrl100?: string;
+  artworkUrl60?: string;
+  releaseDate?: string;
+}
+
+function cleanBookQuery(raw: string): string {
+  return raw
+    .replace(/\((?:unabridged|abridged|audiobook|audio\s*book|mp3|m4b|read by[^)]*|narrated by[^)]*)\)/gi, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\b(?:unabridged|abridged|audiobook|audio\s*book|m4b|mp3|kbps|\d+k)\b/gi, " ")
+    .replace(/[_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cleanItunesTitle(name: string): string {
+  return name.replace(/\s*\((?:Unabridged|Abridged)\)\s*$/i, "").trim();
+}
+
+/**
+ * Looks up clean title, author, year, and high-res cover art for an audiobook
+ * using Apple's free iTunes Audiobooks API first, falling back to Open Library.
+ */
+export async function findAudiobook(
+  title: string,
+  artist: string | null,
+): Promise<{ title: string; artist: string | null; year: number | null; artUrl: string | null } | null> {
+  const cleanedTitle = cleanBookQuery(title);
+  const cleanedArtist = artist ? cleanBookQuery(artist) : "";
+  const term = [cleanedArtist, cleanedTitle].filter(Boolean).join(" ");
+  if (!term) return null;
+
+  // 1. iTunes Audiobooks API (free, no key, square 600x600 audiobook covers)
+  try {
+    const url = new URL("https://itunes.apple.com/search");
+    url.searchParams.set("media", "audiobook");
+    url.searchParams.set("entity", "audiobook");
+    url.searchParams.set("limit", "5");
+    url.searchParams.set("term", term);
+    const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
+    if (res.ok) {
+      const data = (await res.json()) as { results?: ItunesAudiobook[] };
+      const best = data.results?.find((r) => r.collectionName && (r.artworkUrl100 || r.artworkUrl60)) ?? data.results?.[0];
+      if (best?.collectionName) {
+        const rawArt = best.artworkUrl100 ?? best.artworkUrl60 ?? null;
+        const artUrl = rawArt ? rawArt.replace(/100x100bb|60x60bb/i, "600x600bb") : null;
+        const yearMatch = best.releaseDate?.match(/^(\d{4})/);
+        return {
+          title: cleanItunesTitle(best.collectionName),
+          artist: best.artistName?.trim() || artist,
+          year: yearMatch ? Number(yearMatch[1]) : null,
+          artUrl,
+        };
+      }
+    }
+  } catch {
+    // Fall through to Open Library.
+  }
+
+  // 2. Fallback: Open Library
+  try {
+    const books = await searchOpenLibrary(term, 5);
+    const best = books.find((b) => b.artUrl) ?? books[0];
+    if (best) {
+      return {
+        title: best.title,
+        artist: best.author ?? artist,
+        year: best.year,
+        artUrl: best.artUrl ? best.artUrl.replace(/-M\.jpg$/i, "-L.jpg") : null,
+      };
+    }
+  } catch {
+    // Ignore fallback errors.
+  }
+
+  return null;
+}
+
 export async function searchAudiobookTorrents(
   env: KnabenEnv & ApibayEnv,
   query: string,

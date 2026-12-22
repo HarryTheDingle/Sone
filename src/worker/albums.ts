@@ -1,4 +1,5 @@
 import type { AlbumDetails } from "../shared/details";
+import { findAudiobook } from "./audiobooks";
 import { BadRequest, fields, text } from "./input";
 import { findAlbum, type MusicBrainzEnv } from "./musicbrainz";
 import type { LibraryStore } from "./store";
@@ -10,12 +11,14 @@ export interface AlbumsEnv extends MusicBrainzEnv {
 export const store = (env: AlbumsEnv) => env.LIBRARY.getByName("household");
 export const profileStore = (env: AlbumsEnv, email: string) => env.LIBRARY.getByName(`profile:${email.toLowerCase()}`);
 
-/** Looks an album up by the names it shows now, and saves the answer. */
+/** Looks an album or audiobook up by the names it shows now, and saves the answer. */
 export async function lookUp(env: AlbumsEnv, input: Record<string, unknown>): Promise<AlbumDetails> {
   const id = text(input.id, "id");
   const title = text(input.title, "title");
-  const artist = text(input.artist, "artist");
-  const match = await findAlbum(env, artist, title);
+  const isAudiobook = input.mediaKind === "audiobook";
+  const artist = input.artist === null || input.artist === undefined ? (isAudiobook ? null : text(input.artist, "artist")) : text(input.artist, "artist");
+
+  const match = isAudiobook ? await findAudiobook(title, artist) : await findAlbum(env, artist ?? "", title);
 
   // Someone may have edited the album during the lookup. Their names always win.
   const saved = await store(env).get(id);
@@ -24,13 +27,13 @@ export async function lookUp(env: AlbumsEnv, input: Record<string, unknown>): Pr
     ? { ...saved, artUrl: match?.artUrl ?? null, artPending: false }
     : {
         kind: match ? "match" : "none",
-        title,
-        artist,
-        year: null,
-        artUrl: null,
-        ...match,
+        title: match?.title ?? title,
+        artist: match ? match.artist : artist,
+        year: match?.year ?? null,
+        artUrl: match?.artUrl ?? null,
         artPending: false,
         trackTitles: {},
+        ...(isAudiobook ? { mediaKind: "audiobook" as const } : {}),
       };
   await store(env).save(id, details);
   return details;
@@ -54,13 +57,14 @@ export async function saveEdit(env: AlbumsEnv, input: Record<string, unknown>): 
   const saved = await store(env).get(id);
   const sameNames = saved !== null && saved.title === title && saved.artist === artist;
   const mediaKind = rawMediaKind ?? saved?.mediaKind;
+  const switchedToBook = rawMediaKind === "audiobook" && saved?.mediaKind !== "audiobook";
   const details: AlbumDetails = {
     kind: "edit",
     title,
     artist,
     year: year as number | null,
-    artUrl: sameNames ? saved.artUrl : null,
-    artPending: sameNames ? saved.artPending : mediaKind !== "audiobook" && artist !== null,
+    artUrl: sameNames && !switchedToBook ? saved.artUrl : null,
+    artPending: switchedToBook ? true : sameNames ? saved.artPending : mediaKind === "audiobook" || artist !== null,
     trackTitles: Object.fromEntries(titles.map(([trackId, value]) => [trackId, text(value, "track title")])),
     ...(mediaKind ? { mediaKind } : {}),
   };

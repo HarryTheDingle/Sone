@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Album } from "../shared/types";
 import { HeartFullIcon, HeartIcon, PlayIcon } from "./icons";
 import type { SongsById } from "./Playlists";
@@ -16,14 +16,9 @@ interface Props {
 
 export function HomePage({ albums, songs, player }: Props) {
   const { personal } = useShared();
+  const [filter, setFilter] = useState<"all" | "music" | "audiobooks">("all");
   const favourites = personal.favourites ?? [];
   const playlists = personal.playlists ?? [];
-  const greeting = useMemo(() => {
-    const h = new Date().getHours();
-    if (h < 12) return "Good morning";
-    if (h < 18) return "Good afternoon";
-    return "Good evening";
-  }, []);
 
   const musicAlbums = useMemo(() => albums.filter((a) => a.kind !== "audiobook"), [albums]);
   const audiobooks = useMemo(() => albums.filter((a) => a.kind === "audiobook"), [albums]);
@@ -38,10 +33,28 @@ export function HomePage({ albums, songs, player }: Props) {
       .slice(0, 6);
   }, [audiobooks, personal]);
 
-  const featured = musicAlbums[0] ?? null;
-  const quickAlbums = musicAlbums.slice(0, Math.max(0, 6 - Math.min(2, playlists.length) - 1));
+  const showMusic = filter === "all" || filter === "music";
+  const showBooks = filter === "all" || filter === "audiobooks";
 
-  // Pick up to 5 quick-play music tracks: favourited tracks first, then tracks from music albums.
+  const featured =
+    filter === "audiobooks"
+      ? (continueBooks[0]?.book ?? audiobooks[0] ?? null)
+      : (musicAlbums[0] ?? audiobooks[0] ?? null);
+
+  // Build up to 8 quick-access tiles (Liked Songs, in-progress audiobooks with progress bar, playlists, recent albums)
+  const quickAlbums = useMemo(() => {
+    const source = filter === "audiobooks" ? audiobooks : filter === "music" ? musicAlbums : [...continueBooks.map((c) => c.book), ...musicAlbums];
+    const seen = new Set<string>();
+    const out: Album[] = [];
+    for (const item of source) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }, [filter, audiobooks, musicAlbums, continueBooks]);
+
   const topTracks = useMemo(() => {
     const list: Array<{ album: Album; track: Album["tracks"][number] }> = [];
     const seen = new Set<string>();
@@ -86,37 +99,70 @@ export function HomePage({ albums, songs, player }: Props) {
 
   return (
     <div className="home">
-      <h1 className="home-greeting">{greeting}</h1>
+      <div className="home-filter-bar" role="tablist" aria-label="Home filter">
+        <button type="button" className="home-pill" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+          All
+        </button>
+        <button type="button" className="home-pill" aria-pressed={filter === "music"} onClick={() => setFilter("music")}>
+          Music
+        </button>
+        <button
+          type="button"
+          className="home-pill"
+          aria-pressed={filter === "audiobooks"}
+          onClick={() => setFilter("audiobooks")}
+        >
+          Audiobooks
+        </button>
+      </div>
 
       <section className="quick-grid" aria-label="Quick access">
-        <a className="quick-card" href="#favourites">
-          <span className="quick-tile liked-tile" aria-hidden="true">
-            <HeartFullIcon />
-          </span>
-          <strong>Liked Songs</strong>
-        </a>
-        {playlists.slice(0, 2).map((pl) => (
-          <a key={pl.id} className="quick-card" href={playlistLink(pl.id)}>
-            <span className="quick-tile pl-tile" aria-hidden="true">
-              {pl.name.slice(0, 1).toUpperCase()}
+        {showMusic && (
+          <a className="quick-card" href="#favourites">
+            <span className="quick-tile liked-tile" aria-hidden="true">
+              <HeartFullIcon />
             </span>
-            <strong>{pl.name}</strong>
+            <span className="quick-text">
+              <strong>Liked Songs</strong>
+            </span>
           </a>
-        ))}
-        {quickAlbums.map((album) => (
-          <a key={album.id} className="quick-card" href={albumLink(album.id)}>
-            <Sleeve album={album} />
-            <strong>{album.title}</strong>
-            <button
-              type="button"
-              className="fab-play"
-              aria-label={`Play ${album.title}`}
-              onClick={(e) => playAlbum(album, e)}
-            >
-              <PlayIcon />
-            </button>
-          </a>
-        ))}
+        )}
+        {showMusic &&
+          playlists.slice(0, 1).map((pl) => (
+            <a key={pl.id} className="quick-card" href={playlistLink(pl.id)}>
+              <span className="quick-tile pl-tile" aria-hidden="true">
+                {pl.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="quick-text">
+                <strong>{pl.name}</strong>
+              </span>
+            </a>
+          ))}
+        {quickAlbums.slice(0, showMusic ? 6 : 8).map((album) => {
+          const prog = album.kind === "audiobook" ? personal.getBookProgress(album.id) : null;
+          const pct = prog && prog.duration > 0 ? Math.min(100, Math.round((prog.time / prog.duration) * 100)) : 0;
+          return (
+            <a key={album.id} className="quick-card" href={albumLink(album.id)}>
+              <Sleeve album={album} />
+              <span className="quick-text">
+                <strong>{album.title}</strong>
+                {pct > 0 && (
+                  <span className="progress-track" aria-hidden="true">
+                    <span className="progress-fill" style={{ width: `${pct}%` }} />
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="fab-play"
+                aria-label={`Play ${album.title}`}
+                onClick={(e) => (album.kind === "audiobook" ? resumeBook(album, e) : playAlbum(album, e))}
+              >
+                <PlayIcon />
+              </button>
+            </a>
+          );
+        })}
       </section>
 
       {albums.length === 0 ? (
@@ -127,15 +173,46 @@ export function HomePage({ albums, songs, player }: Props) {
             songs from Easynews.
           </p>
           <div className="album-actions">
-            <a className="primary" href="#discover">Explore Discover</a>
+            <a className="primary" href="#discover">Explore Search</a>
           </div>
         </div>
       ) : (
         <>
-          {continueBooks.length > 0 && (
+          {featured && (
             <section className="home-section">
               <div className="section-head">
-                <h2>Continue Listening · Audiobooks</h2>
+                <h2>Picked for you</h2>
+              </div>
+              <a className="picked-card" href={albumLink(featured.id)}>
+                <div className="picked-art">
+                  <Sleeve album={featured} />
+                </div>
+                <div className="picked-body">
+                  <span className="eyebrow">{featured.kind === "audiobook" ? "Audiobook" : "Album"}</span>
+                  <h3>{featured.title}</h3>
+                  <p>
+                    {featured.artist ?? (featured.kind === "audiobook" ? "Audiobook" : "Unknown artist")}
+                    {featured.year ? ` · ${featured.year}` : ""}
+                  </p>
+                  <div className="picked-actions">
+                    <button
+                      type="button"
+                      className="picked-play"
+                      aria-label={`Play ${featured.title}`}
+                      onClick={(e) => (featured.kind === "audiobook" ? resumeBook(featured, e) : playAlbum(featured, e))}
+                    >
+                      <PlayIcon />
+                    </button>
+                  </div>
+                </div>
+              </a>
+            </section>
+          )}
+
+          {showBooks && continueBooks.length > 0 && (
+            <section className="home-section">
+              <div className="section-head">
+                <h2>Continue Listening</h2>
                 <a href="#audiobooks" className="see-all">All audiobooks</a>
               </div>
               <ul className="continue-grid">
@@ -178,86 +255,13 @@ export function HomePage({ albums, songs, player }: Props) {
             </section>
           )}
 
-          {(featured || topTracks.length > 0) && (
-            <section className="home-split">
-              {featured && (
-                <div className="home-featured">
-                  <div className="section-head">
-                    <h2>Selected Album</h2>
-                  </div>
-                  <a className="featured-card" href={albumLink(featured.id)}>
-                    <div className="featured-art">
-                      <Sleeve album={featured} />
-                      <button
-                        type="button"
-                        className="fab-play fab-lg"
-                        aria-label={`Play ${featured.title}`}
-                        onClick={(e) => playAlbum(featured, e)}
-                      >
-                        <PlayIcon />
-                      </button>
-                    </div>
-                    <div className="featured-meta">
-                      <span className="eyebrow">{featured.artist ?? "Album"}</span>
-                      <h3>{featured.title}</h3>
-                      <p>
-                        {featured.tracks.length} {featured.tracks.length === 1 ? "song" : "songs"}
-                        {featured.year ? ` · ${featured.year}` : ""}
-                      </p>
-                    </div>
-                  </a>
-                </div>
-              )}
-
-              {topTracks.length > 0 && (
-                <div className="home-tracks">
-                  <div className="section-head">
-                    <h2>Quick Picks</h2>
-                    <a href="#favourites" className="see-all">Liked Songs</a>
-                  </div>
-                  <ul className="compact-tracks">
-                    {topTracks.map((song) => {
-                      const liked = favourites.includes(song.track.id);
-                      const active = player.track?.id === song.track.id;
-                      return (
-                        <li key={song.track.id} className="compact-track">
-                          <button
-                            type="button"
-                            className="compact-track-btn"
-                            aria-current={active || undefined}
-                            onClick={() => player.play(topTracks, song, "#")}
-                          >
-                            <Sleeve album={song.album} />
-                            <span className="compact-track-text">
-                              <strong>{song.track.title}</strong>
-                              <span>{song.album.artist ?? song.album.title}</span>
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-sm favourite"
-                            aria-pressed={liked}
-                            aria-label={liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
-                            onClick={() => personal.toggleFavourite(song)}
-                          >
-                            {liked ? <HeartFullIcon /> : <HeartIcon />}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
-
-          {musicAlbums.length > 0 && (
+          {showMusic && musicAlbums.length > 0 && (
             <section className="home-section">
               <div className="section-head">
                 <h2>Your Music</h2>
                 <a href="#albums" className="see-all">Show all</a>
               </div>
-              <ul className="shelf">
+              <ul className="shelf shelf-scroll">
                 {musicAlbums.slice(0, 12).map((album) => (
                   <li key={album.id} className="card">
                     <a href={albumLink(album.id)} aria-current={player.album?.id === album.id || undefined}>
@@ -281,14 +285,14 @@ export function HomePage({ albums, songs, player }: Props) {
             </section>
           )}
 
-          {audiobooks.length > 0 && (
+          {showBooks && audiobooks.length > 0 && (
             <section className="home-section">
               <div className="section-head">
                 <h2>Your Audiobooks</h2>
                 <a href="#audiobooks" className="see-all">Show all</a>
               </div>
-              <ul className="shelf">
-                {audiobooks.slice(0, 8).map((book) => {
+              <ul className="shelf shelf-scroll">
+                {audiobooks.slice(0, 10).map((book) => {
                   const prog = personal.getBookProgress(book.id);
                   return (
                     <li key={book.id} className="card">
@@ -310,6 +314,46 @@ export function HomePage({ albums, songs, player }: Props) {
                         <strong>{book.title}</strong>
                         <span>{book.artist ?? "Audiobook"}</span>
                       </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {showMusic && topTracks.length > 0 && (
+            <section className="home-section">
+              <div className="section-head">
+                <h2>Quick Picks</h2>
+                <a href="#favourites" className="see-all">Liked Songs</a>
+              </div>
+              <ul className="compact-tracks">
+                {topTracks.map((song) => {
+                  const liked = favourites.includes(song.track.id);
+                  const active = player.track?.id === song.track.id;
+                  return (
+                    <li key={song.track.id} className="compact-track">
+                      <button
+                        type="button"
+                        className="compact-track-btn"
+                        aria-current={active || undefined}
+                        onClick={() => player.play(topTracks, song, "#")}
+                      >
+                        <Sleeve album={song.album} />
+                        <span className="compact-track-text">
+                          <strong>{song.track.title}</strong>
+                          <span>{song.album.artist ?? song.album.title}</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-sm favourite"
+                        aria-pressed={liked}
+                        aria-label={liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
+                        onClick={() => personal.toggleFavourite(song)}
+                      >
+                        {liked ? <HeartFullIcon /> : <HeartIcon />}
+                      </button>
                     </li>
                   );
                 })}

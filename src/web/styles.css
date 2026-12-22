@@ -1602,6 +1602,152 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
+/* Spotify Home filter pills, Picked for you card, Search browse tiles */
+.home-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.home-pill {
+  padding: 0.42rem 1rem;
+  border-radius: 999px;
+  background: #2a2a2a;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.home-pill[aria-pressed="true"] {
+  background: var(--green);
+  color: #000;
+  font-weight: 700;
+}
+
+.quick-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.25rem;
+  padding-right: 0.35rem;
+}
+
+.quick-text strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.quick-text .progress-track {
+  margin-top: 0;
+  height: 3px;
+}
+
+.picked-card {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 11rem) minmax(0, 1fr);
+  background: #1e1e1e;
+  border-radius: 12px;
+  overflow: hidden;
+  align-items: stretch;
+}
+
+.picked-art .sleeve {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.picked-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem 1rem;
+  min-width: 0;
+}
+
+.picked-body h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-top: 0.2rem;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picked-body p {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picked-actions {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.picked-play {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #000000;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+}
+
+.sp-search-bar {
+  margin-top: 0.85rem;
+  max-width: 34rem;
+}
+
+.sp-search-bar input {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: #121212;
+  background: #ffffff;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+
+.sp-search-bar input::placeholder {
+  color: #555555;
+  opacity: 1;
+}
+
+.browse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(10.5rem, 42vw), 1fr));
+  gap: 0.75rem;
+}
+
+.browse-tile {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  min-height: 5.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
 /* Mobile Navigation & Responsive Layout */
 .mobile-nav { display: none; }
 
@@ -1630,16 +1776,38 @@ input[type="range"]::-moz-range-thumb {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.7rem;
   }
+  .shelf-scroll {
+    display: flex;
+    overflow-x: auto;
+    gap: 0.75rem;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 0.25rem;
+  }
+  .shelf-scroll .card {
+    flex: 0 0 9.25rem;
+    scroll-snap-align: start;
+  }
   .card { padding: 0.6rem; }
   .card strong { font-size: 0.875rem; margin-top: 0.55rem; }
   .card span { font-size: 0.8rem; }
   .quick-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
+    margin-bottom: 1.25rem;
   }
-  .quick-card { gap: 0.55rem; }
-  .quick-card .sleeve, .quick-card .quick-tile { width: 3rem; height: 3rem; }
-  .quick-card strong { font-size: 0.85rem; }
+  .quick-card { gap: 0.55rem; border-radius: 5px; }
+  .quick-card .sleeve, .quick-card .quick-tile { width: 3.35rem; height: 3.35rem; }
+  .quick-card strong { font-size: 0.82rem; }
+
+  .picked-card {
+    grid-template-columns: 8.25rem minmax(0, 1fr);
+  }
+
+  .browse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
 
   .album-hero {
     gap: 1rem;
@@ -1663,7 +1831,7 @@ input[type="range"]::-moz-range-thumb {
     bottom: 0;
     z-index: 35;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     height: calc(3.6rem + env(safe-area-inset-bottom));
     background: #0a0a0a;
     border-top: 1px solid #222;

@@ -24,8 +24,28 @@ export const discoverAlbumLink = (id: string) => `#discover/album/${encodeURICom
 export const freeSearchLink = (query: string) => `#free/search/${encodeURIComponent(query)}`;
 export const freeAlbumLink = (site: FreeSite, id: string) => `#free/${site}/${encodeURIComponent(id)}`;
 
+const SESSION_KEY = "debridspot.session";
+
+function resetFreshStandaloneLaunch() {
+  try {
+    if (sessionStorage.getItem(SESSION_KEY)) return;
+    sessionStorage.setItem(SESSION_KEY, "1");
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      Boolean((navigator as { standalone?: boolean }).standalone);
+    if (standalone && location.hash) {
+      history.replaceState(null, "", `${location.pathname}${location.search}`);
+    }
+  } catch {
+    // Ignore storage/history restrictions.
+  }
+}
+
 export function useRoute(): Route {
-  const [route, setRoute] = useState(read);
+  const [route, setRoute] = useState(() => {
+    resetFreshStandaloneLaunch();
+    return read();
+  });
   useEffect(() => {
     const update = () => {
       setRoute(read());

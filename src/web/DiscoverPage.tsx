@@ -271,20 +271,54 @@ export function UnifiedSearchPage({
 }
 
 export function DiscoverPage() {
+  const [term, setTerm] = useState("");
   return (
     <div className="discover">
       <div className="discover-hero">
-        <h1>Discover</h1>
-        <p className="notice">
-          Use the search bar at the top to search your library, music, and audiobooks all at once—click any album to
-          browse its tracklist, add full albums or audiobooks via TorBox, or save &amp; stream individual songs via Easynews.
-        </p>
-        <div className="album-actions">
-          <a className="secondary" href="#audiobooks">Audiobooks</a>
-          <a className="secondary" href="#wishlist">Wishlist</a>
-          <a className="secondary" href="#free">Free Music (Archive &amp; Jamendo)</a>
-        </div>
+        <h1>Search</h1>
+        <form
+          className="sp-search-bar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = term.trim();
+            if (q) location.hash = `#search/${encodeURIComponent(q)}`;
+          }}
+        >
+          <input
+            type="search"
+            placeholder="What do you want to listen to?"
+            aria-label="Search music and audiobooks"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+          />
+        </form>
       </div>
+
+      <section className="home-section">
+        <div className="section-head">
+          <h2>Browse all</h2>
+        </div>
+        <div className="browse-grid">
+          <a className="browse-tile" style={{ background: "#dc148c" }} href="#albums">
+            <span>Music</span>
+          </a>
+          <a className="browse-tile" style={{ background: "#1e3264" }} href="#audiobooks">
+            <span>Audiobooks</span>
+          </a>
+          <a className="browse-tile" style={{ background: "#5038a0" }} href="#favourites">
+            <span>Liked Songs</span>
+          </a>
+          <a className="browse-tile" style={{ background: "#006450" }} href="#playlists">
+            <span>Playlists</span>
+          </a>
+          <a className="browse-tile" style={{ background: "#ba5d07" }} href="#free">
+            <span>Free Music</span>
+          </a>
+          <a className="browse-tile" style={{ background: "#477d95" }} href="#wishlist">
+            <span>Wishlist</span>
+          </a>
+        </div>
+      </section>
     </div>
   );
 }

@@ -204,18 +204,26 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, 
   const cover = folder.images.find((file) => COVER_NAME.test(file.name.split("/").at(-1)!)) ?? folder.images[0];
   const chapterMatches = folder.audio.filter((entry) => CHAPTER_TRACK_RE.test(entry.base)).length;
   const looksLikeChapters = folder.audio.length >= 3 && chapterMatches >= Math.ceil(folder.audio.length * 0.5);
+  // Split MP3 audiobooks often name every file "<Book Title> 01.mp3", "<Book Title> 02.mp3", etc.
+  const normAlbumTitle = normalizeKey(info.title);
+  const repeatedTitleTracks =
+    folder.audio.length >= 6 &&
+    normAlbumTitle.length >= 4 &&
+    folder.audio.filter((entry) => normalizeKey(entry.base).includes(normAlbumTitle)).length >=
+      Math.ceil(folder.audio.length * 0.6);
   const isAudiobook =
     folder.audio.some((entry) => entry.ext === "m4b") ||
     AUDIOBOOK_RE.test(item.name) ||
     AUDIOBOOK_RE.test(key) ||
-    looksLikeChapters;
+    looksLikeChapters ||
+    repeatedTitleTracks;
   return {
     id: `${source}-${item.id}-${key}`,
     ...info,
     artUrls: cover ? [url(cover)] : [],
     tracks,
     download: { url: `/api/downloads/${source}/${item.id}`, albums: siblings },
-    needsLookup: !isAudiobook && info.artist !== null,
+    needsLookup: isAudiobook ? true : info.artist !== null,
     edited: false,
     kind: isAudiobook ? "audiobook" : "music",
   };

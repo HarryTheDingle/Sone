@@ -21,6 +21,24 @@ describe("audiobook classification & chapters", () => {
     ]);
     expect(albums).toHaveLength(1);
     expect(albums[0]!.kind).toBe("audiobook");
+    expect(albums[0]!.needsLookup).toBe(true);
+  });
+
+  it("classifies split MP3 audiobooks whose filenames repeat the book title", () => {
+    const albums = buildAlbums("torrents", [
+      {
+        id: 12,
+        name: "Andy Weir - The Martian",
+        download_finished: true,
+        download_present: true,
+        files: Array.from({ length: 17 }, (_, i) => ({
+          id: i + 1,
+          name: `Andy Weir - The Martian/${String(i + 1).padStart(2, "0")} The Martian.mp3`,
+        })),
+      },
+    ]);
+    expect(albums).toHaveLength(1);
+    expect(albums[0]!.kind).toBe("audiobook");
   });
 
   it("applies manual mediaKind override from AlbumDetails", () => {

@@ -65,9 +65,14 @@ export function useLibrary() {
       const queue = loaded?.filter((album) => album.needsLookup) ?? [];
       let failures = 0;
       for (let album = queue.shift(); album; album = queue.shift()) {
-        const { id, title, artist } = album;
+        const { id, title, artist, kind } = album;
         try {
-          const details = await request<AlbumDetails>("/api/albums/lookup", "POST", { id, title, artist });
+          const details = await request<AlbumDetails>("/api/albums/lookup", "POST", {
+            id,
+            title,
+            artist,
+            mediaKind: kind,
+          });
           if (stopped) return;
           setAlbums((now) => now?.map((a) => (a.id === id && a.needsLookup ? applyDetails(a, details) : a)) ?? null);
           failures = 0;
