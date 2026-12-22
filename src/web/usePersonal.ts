@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { Personal, Playlist } from "../shared/personal";
+import type { CatalogAlbum } from "../shared/types";
 import { messageFrom, request } from "./useLibrary";
 import type { Song } from "./useQueue";
 
@@ -7,9 +8,11 @@ export interface PersonalMusic {
   /** Null until loaded. */
   favourites: string[] | null;
   playlists: Playlist[] | null;
+  wishlist: CatalogAlbum[] | null;
   error: string | null;
   reload(): void;
   toggleFavourite(song: Song): void;
+  toggleWish(album: CatalogAlbum): void;
   addToPlaylist(playlist: Playlist, song: Song): Promise<void>;
   /** Resolves to null if it couldn't be saved. The person has been told why. */
   createPlaylist(name: string, trackIds: string[]): Promise<Playlist | null>;
@@ -59,6 +62,7 @@ export function usePersonal(say: (message: string) => void): PersonalMusic {
   return {
     favourites: personal?.favourites ?? null,
     playlists: personal?.playlists ?? null,
+    wishlist: personal?.wishlist ?? null,
     error,
     reload: () => void load(),
     async toggleFavourite({ track }) {
@@ -68,6 +72,17 @@ export function usePersonal(say: (message: string) => void): PersonalMusic {
       apply(adding);
       const saved = await attempt(async () => {
         await request(`/api/me/favourites/${track.id}`, adding ? "PUT" : "DELETE");
+        return true;
+      });
+      if (!saved) apply(!adding);
+    },
+    async toggleWish(album) {
+      const adding = !personal?.wishlist.some((wish) => wish.id === album.id);
+      const apply = (add: boolean) =>
+        setPersonal((now) => now && { ...now, wishlist: [...(add ? [album] : []), ...now.wishlist.filter((w) => w.id !== album.id)] });
+      apply(adding);
+      const saved = await attempt(async () => {
+        await request(`/api/me/wishlist/${album.id}`, adding ? "PUT" : "DELETE", adding ? album : undefined);
         return true;
       });
       if (!saved) apply(!adding);

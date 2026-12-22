@@ -19,17 +19,37 @@ export interface Album {
   /** Best first. Any of them may fail to load. */
   artUrls: string[];
   tracks: Track[];
+  /** Null for free music, which stays on the site it came from. */
   download: {
     url: string;
     /** TorBox zips a whole item, so albums saved together download together. */
     albums: number;
-  };
+  } | null;
+  /** Set for free music, with its page on the site it plays from. */
+  free?: { site: FreeSite; page: string };
   needsLookup: boolean;
   edited: boolean;
 }
 
 export interface Library {
   albums: Album[];
+}
+
+export type FreeSite = "archive" | "jamendo";
+
+export interface FreeAlbum {
+  site: FreeSite;
+  id: string;
+  title: string;
+  artist: string | null;
+  year: number | null;
+  detail: string | null;
+  artUrl: string | null;
+}
+
+export interface FreeSearchResult {
+  albums: FreeAlbum[];
+  sites: { archive: "ok" | "error"; jamendo: "ok" | "unconfigured" | "error" };
 }
 
 export interface CatalogArtist {

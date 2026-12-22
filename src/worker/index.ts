@@ -1,8 +1,9 @@
 import { applyDetails, type AlbumDetails } from "../shared/details";
-import type { AddDownloadRequest, AddDownloadResult, Library, ReleaseSearchResult, Source } from "../shared/types";
+import type { AddDownloadRequest, AddDownloadResult, Album, FreeSite, Library, ReleaseSearchResult, Source } from "../shared/types";
 import { lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
 import { authenticate, type AuthEnv } from "./auth";
 import { isEasynewsConfigured, searchEasynews, streamEasynews, type EasynewsEnv } from "./easynews";
+import { freeAlbum, FreeMusicError, searchFree, type FreeEnv } from "./free";
 import { BadRequest, readBody } from "./input";
 import { searchKnaben, type KnabenEnv } from "./knaben";
 import { buildAlbums, sortAlbums } from "./library";
@@ -22,13 +23,14 @@ import {
 export { ListenerStore } from "./listener-store";
 export { LibraryStore } from "./store";
 
-export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv {
+export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv, FreeEnv {
   ASSETS: Pick<Fetcher, "fetch">;
 }
 
 const SOURCES: Source[] = ["torrents", "webdl", "usenet"];
 const FILE_ROUTE = /^\/api\/files\/(torrents|webdl|usenet)\/(\d+)\/(\d+)$/;
 const DOWNLOAD_ROUTE = /^\/api\/downloads\/(torrents|webdl|usenet)\/(\d+)$/;
+const FREE_ALBUM_ROUTE = /^\/api\/free\/(archive|jamendo)\/([\w.-]+)$/;
 const DISCOVER_ARTIST_ROUTE = /^\/api\/discover\/artists\/([^/]+)$/;
 
 export default {
@@ -66,6 +68,9 @@ export default {
       if (artistMatch) {
         return json(await getArtistDetail(env, decodeURIComponent(artistMatch[1]!)));
       }
+      if (url.pathname === "/api/free") return json(await searchFree(env, url.searchParams.get("q") ?? ""));
+      const free = url.pathname.match(FREE_ALBUM_ROUTE);
+      if (free) return json(await freeAlbum(env, free[1] as FreeSite, free[2]!));
       if (url.pathname === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
         const cachedOnly = url.searchParams.get("cachedOnly") === "true" || url.searchParams.get("cachedOnly") === "1";
@@ -91,6 +96,7 @@ export default {
               : 502;
         return problem(status, error.message);
       }
+      if (error instanceof FreeMusicError) return problem(502, error.message);
       if (error instanceof MusicBrainzError) {
         return problem(error.status, error.message);
       }
@@ -113,6 +119,16 @@ async function change(request: Request, url: URL, env: Env): Promise<Response> {
     await store(env).remove(url.searchParams.get("id") ?? "");
     return noContent();
   }
+  const free = url.pathname.match(FREE_ALBUM_ROUTE);
+  if (free && request.method === "PUT") {
+    const album = await freeAlbum(env, free[1] as FreeSite, free[2]!);
+    await store(env).addFreeAlbum(album);
+    return json(album);
+  }
+  if (free && request.method === "DELETE") {
+    await store(env).removeFreeAlbum(`${free[1]}-${free[2]}`);
+    return noContent();
+  }
   if (route === "POST /api/torbox/add") return await handleAddDownload(request, env);
   return problem(405, "Method not allowed.");
 }
@@ -127,9 +143,19 @@ async function savedDetails(env: Env): Promise<Record<string, AlbumDetails>> {
   }
 }
 
+async function savedFreeAlbums(env: Env): Promise<Album[]> {
+  try {
+    return await store(env).freeAlbums();
+  } catch (error) {
+    console.error("Couldn't read saved free albums", error);
+    return [];
+  }
+}
+
 async function library(env: Env, fresh: boolean): Promise<Library> {
-  const [details, ...lists] = await Promise.all([
+  const [details, free, ...lists] = await Promise.all([
     savedDetails(env),
+    savedFreeAlbums(env),
     ...SOURCES.map(async (source) => {
       try {
         return buildAlbums(source, await listItems(env, source, fresh));
@@ -142,7 +168,7 @@ async function library(env: Env, fresh: boolean): Promise<Library> {
       }
     }),
   ]);
-  const albums = lists.flat().map((album) => {
+  const albums = [...free, ...lists.flat()].map((album) => {
     const saved = details[album.id];
     return saved ? applyDetails(album, saved) : album;
   });

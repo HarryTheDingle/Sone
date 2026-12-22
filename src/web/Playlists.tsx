@@ -18,7 +18,7 @@ const count = (n: number) => (n === 1 ? "1 song" : `${n} songs`);
 const pick = (songs: SongsById, ids: string[]) => ids.flatMap((id) => songs.get(id) ?? []);
 
 /** Stands in for a page until the person's own music has loaded. */
-function NotLoaded() {
+export function NotLoaded() {
   const { personal } = useShared();
   if (!personal.error) return <p className="notice">Loading…</p>;
   return (

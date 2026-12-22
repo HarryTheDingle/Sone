@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
-import { DiscoverArtistPage, DiscoverPage } from "./DiscoverPage";
+import { DiscoverArtistPage, DiscoverPage, ownedLookup } from "./DiscoverPage";
+import { FreeAlbumPage, FreePage } from "./FreePage";
 import { PlayerBar } from "./PlayerBar";
 import { artistsOf } from "./search";
 import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
@@ -14,6 +15,7 @@ import { useListening } from "./useListening";
 import { PersonalContext, usePersonal } from "./usePersonal";
 import { usePlayer, type Player } from "./usePlayer";
 import type { Song } from "./useQueue";
+import { WishlistPage } from "./WishlistPage";
 import { searchLink, useRoute, type Route } from "./useRoute";
 
 export function App() {
@@ -26,7 +28,7 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
-  const isDiscover = route.page === "discover" || route.page === "discover-artist";
+  const isDiscover = ["discover", "discover-artist", "wishlist", "free", "free-album"].includes(route.page);
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
@@ -89,6 +91,14 @@ function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProp
   }
   if (route.page === "discover-artist") {
     return <DiscoverArtistPage id={route.id} albums={albums} player={player} say={say} onAdded={onAdded} />;
+  }
+  if (route.page === "wishlist") return <WishlistPage owned={ownedLookup(albums)} player={player} />;
+  if (route.page === "free") return <FreePage query={route.query} albums={albums} />;
+  if (route.page === "free-album") {
+    const { site, id } = route;
+    return (
+      <FreeAlbumPage key={site + id} site={site} id={id} albums={albums} player={player} say={say} onChanged={onEdited} />
+    );
   }
   if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
   if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;

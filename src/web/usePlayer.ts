@@ -92,7 +92,7 @@ export function usePlayer(): Player {
       if (!retried.current) {
         retried.current = true;
         const resumeAt = audio.currentTime;
-        audio.src = `${track.url}?retry=${Date.now()}`;
+        audio.src = `${track.url}${track.url.includes("?") ? "&" : "?"}retry=${Date.now()}`;
         audio.currentTime = resumeAt;
         start(audio);
         return;
