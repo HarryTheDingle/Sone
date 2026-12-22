@@ -51,7 +51,8 @@ final class Player: NSObject {
     /// Changes with each load, so answers for an earlier song are ignored.
     private var load = 0
     private var wantsToPlay = false
-    private var retried = false
+    /// Where the current song was when it was last tried again, so one that never plays isn't tried forever.
+    private var retriedAt: Double?
     private var startAt = 0.0
     /// The length to show while a song isn't loaded.
     private var knownDuration = 0.0
@@ -206,7 +207,7 @@ final class Player: NSObject {
         self.index = index
         if !retrying {
             playId += 1
-            retried = false
+            retriedAt = nil
         }
         startAt = time
         knownDuration = 0
@@ -309,7 +310,7 @@ final class Player: NSObject {
         loaded = prepared.item
         startAt = 0
         playId += 1
-        retried = false
+        retriedAt = nil
         error = nil
         load += 1
         watch(prepared.item)
@@ -354,8 +355,8 @@ final class Player: NSObject {
 
     /// Links run out after a few hours, so a failure is tried once more with a new one.
     private func failed() {
-        if !retried {
-            retried = true
+        if retriedAt == nil {
+            retriedAt = time
             return load(index, at: time, play: wantsToPlay, retrying: true)
         }
         startAt = time
@@ -378,6 +379,8 @@ final class Player: NSObject {
         let time = self.time, duration = self.duration
         remember()
         reporter.tick(time: time, duration: duration)
+        // It's playing again, so a long book can get another new link later on.
+        if let from = retriedAt, time > from + 10 { retriedAt = nil }
         if wantsToPlay { checkSleep(at: time) }
         if duration > 0, duration - time < Self.prepareBefore { prepareNext() }
         onChange?()

@@ -84,12 +84,20 @@ createServer((request, response) => {
     if (kind === "shot") phone.shot(value);
     if (kind === "background") {
       phone.leave();
+      if (PHONE !== "ios") {
+        const shell = (...words) => run("adb", "shell", ...words);
+        setTimeout(() => shell("cmd", "statusbar", "expand-notifications"), 3000);
+        setTimeout(() => { phone.shot("notification"); shell("cmd", "statusbar", "collapse"); shell("input", "keyevent", "KEYCODE_SLEEP"); }, 6000);
+        setTimeout(() => shell("input", "keyevent", "KEYCODE_WAKEUP"), 9000);
+        setTimeout(() => { phone.shot("lock"); shell("wm", "dismiss-keyguard"); }, 11_500);
+      }
       setTimeout(phone.open, 18_000);
     }
     if (kind === "restart") {
       phone.close();
       setTimeout(phone.open, 1500);
     }
+    if (kind === "back") run("adb", "shell", "input", "keyevent", "KEYCODE_BACK");
     if (kind === "guard") isGuarded = true;
     if (kind === "offline") stop();
     if (kind === "done") { log("finished"); finish(); }

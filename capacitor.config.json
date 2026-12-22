@@ -2,5 +2,11 @@
   "appId": "app.sone",
   "appName": "Sone",
   "webDir": "dist-app",
-  "backgroundColor": "#0b0812"
+  "backgroundColor": "#0b0812",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
 }

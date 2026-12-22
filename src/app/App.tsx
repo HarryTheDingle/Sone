@@ -43,6 +43,8 @@ export function App({ isSignedIn, accent: savedAccent, recent }: Props) {
   // The library can still be looked at, and saved music played, after a sign-in runs out.
   useEffect(() => listen(native.addListener("signedOut", () => setSession((now) => (now === "in" ? "expired" : now)))), []);
 
+  useEffect(() => (session === "out" ? listen(native.addListener("back", () => void native.leave())) : undefined), [session]);
+
   const signIn = useCallback(async () => {
     const { signedIn } = await native.signIn();
     if (!signedIn) return;
@@ -103,7 +105,7 @@ function Listening({ isExpired, recentIds, accent, setAccent, signIn, signOut }:
   const library = useLibrary();
   const personal = usePersonal(say);
   const saved = useSaved(say);
-  const update = useUpdate();
+  const update = useUpdate(say);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sheet, setSheet] = useState<ReactNode>(null);
   const [isPlayerOpen, setPlayerOpen] = useState(false);
@@ -131,6 +133,17 @@ function Listening({ isExpired, recentIds, accent, setAccent, signIn, signOut }:
       if (wasKept("/api/profile")) void loadProfile();
     });
   }, []);
+
+  // Android's back button closes whatever is on top, and leaves the app from the first screen.
+  const goBack = useRef(() => {});
+  goBack.current = () => {
+    if (sheet) setSheet(null);
+    else if (isPlayerOpen) setPlayerOpen(false);
+    else if (nav.stacks[nav.tab].length > 1) nav.back();
+    else if (nav.tab !== "home") nav.show("home");
+    else void native.leave();
+  };
+  useEffect(() => listen(native.addListener("back", () => goBack.current())), []);
 
   const { getBookProgress } = personal;
   const { places } = player;

@@ -15,7 +15,7 @@
   };
   const press = async (label) => { const b = await until("button " + label, () => find(label)); b.click(); await wait(700); };
   const shot = async (name) => { await report("shot", name); await wait(2500); };
-  const Sone = () => window.Capacitor.Plugins.Sone;
+  const Sone = () => window.__sone ?? window.Capacitor.Plugins.Sone;
   const state = () => Sone().state();
   const check = (what, ok) => report("log", (ok ? "ok   " : "FAIL ") + what);
   const phase = localStorage.getItem("smoke") || "1";
@@ -40,7 +40,12 @@
     await check("moved on, page shows " + document.querySelector(".full-names strong").textContent, document.querySelector(".full-names strong").textContent === "Frost on the Glass");
     await press("Queue"); await shot("queue"); await press("Queue");
     await Sone().setRate({ rate: 1.5 }); await wait(800); await check("rate", (await state()).rate === 1.5); await Sone().setRate({ rate: 1 });
-    await press("Close the player");
+    if ((await Sone().info()).platform === "android") {
+      await report("back", 1);
+      await until("back closes the player", () => document.querySelector(".full").inert); await check("back closes the player", true);
+      await wait(600); await report("back", 1); await wait(900);
+      await check("back leaves the album", !find("Save to this phone") && !find("Saved to this phone")); await press("Winter Kitchen");
+    } else await press("Close the player");
     await press("Save to this phone");
     await until("saved", () => find("Saved to this phone"), 20000);
     await check("saved files " + JSON.stringify((await Sone().downloads()).files).slice(0, 300), true);
@@ -53,7 +58,7 @@
     await check("place reached the website " + JSON.stringify(JSON.parse(me.body).bookProgress), Object.keys(JSON.parse(me.body).bookProgress).length === 1);
     await shot("book");
     await press("Back"); await press("Search"); await shot("search");
-    await press("Audiobooks"); await press("A Year of Tides"); await until("chapters", () => document.body.textContent.includes("February")); await wait(600); await shot("chapters");
+    await press("Audiobooks"); [...document.querySelectorAll(".tile")].filter(visible).find((t) => !t.textContent.includes("Salt Road")).click(); await until("chapters", () => document.body.textContent.includes("February")); await wait(600); await shot("chapters");
     for (const name of ["a.mp3", "a.flac", "a.m4a", "a.m4b", "alac.m4a", "a.ogg", "a.opus"]) {
       const format = name.split(".").pop();
       await Sone().setQueue({ index: 0, time: 0, duration: 0, play: true, items: [{ key: 900, trackId: "none", albumId: "none", title: name, artist: "", album: "", isBook: false, path: "http://localhost:8791/media/" + name, format, art: [] }] });

@@ -13,10 +13,19 @@ The app refuses every visitor without a valid sign-in for that Access applicatio
 
 Optional: to include Jamendo in **Discover > Free music**, get a free client ID from [Jamendo's developer portal](https://devportal.jamendo.com) and add it as a secret called `JAMENDO_CLIENT_ID`.
 
+## Sone, the phone app
+
+Sone plays the same library on an iPhone (iOS 16 or later), with lock screen controls and music saved on the phone. It isn't in the App Store: install `Sone.ipa` from the newest [release](https://github.com/HarryTheDingle/debridspot/releases) with a sideloading app, which signs it.
+
+To put out a new version, change `version` and `notes` in `src/app/release.json` and merge to `main`. GitHub builds it on a Mac and publishes the release, and the app offers it to everyone who has an older one. Changes merged without a new version aren't published.
+
+The app signs in through the same Access application as the website, for as long as that application's **Session duration** allows. If the website moves to another address, change `SONE_SERVER` in `ios/App/App.xcodeproj/project.pbxproj`.
+
 ## Work on it
 
 - `npm run demo` runs the app at http://localhost:8787 with made-up albums and test tones.
 - `npm run dev` runs it with your own TorBox account. Copy `.dev.vars.example` to `.dev.vars` first.
+- `npm run app:dev`, next to either of those, opens the phone app's screens in a browser. A stand-in replaces the parts that only work on a phone.
 - `npm test` and `npm run typecheck` check it.
 
 ## How it works
@@ -28,3 +37,5 @@ New albums are looked up on MusicBrainz, which is sent only the artist and album
 Favourites, playlists and listening stats are private to each person: every signed-in email address has its own Durable Object. A song counts as played after 30 seconds, or half of a shorter song.
 
 **Free music** searches the Internet Archive's Live Music Archive and Jamendo, whose artists allow their music to be shared. Adding an album saves only its details, and its songs play straight from the site they're on.
+
+The phone app's screens are web pages in `src/app`, packed into the app with Capacitor, and share `src/web`'s code for the library, queue and playlists. Everything that has to keep going while the screen is off is in `ios/App/App/Sone`: playback, sign-in, downloads and reporting what was played. The screens never see the sign-in token.

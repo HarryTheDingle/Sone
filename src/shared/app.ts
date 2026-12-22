@@ -5,6 +5,8 @@ export interface AppRelease {
   notes: string;
   /** Where to get it. */
   page: string;
+  /** Where the Android app can fetch it from, if the website has been set up for that. */
+  apk?: string;
 }
 
 /** Compares versions number by number, so 1.10.0 is newer than 1.9.0. */

@@ -112,6 +112,8 @@ export function browser(): Native {
       }
     },
     open: async ({ url }) => void window.open(url, "_blank", "noreferrer"),
+    install: async () => {},
+    leave: async () => {},
     tap: async () => {},
     showOutputs: async () => {},
     read: async ({ key }) => ({ value: localStorage.getItem(`sone.${key}`) }),

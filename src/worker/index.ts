@@ -1,5 +1,3 @@
-import release from "../app/release.json";
-import type { AppRelease } from "../shared/app";
 import { applyDetails, type AlbumDetails } from "../shared/details";
 import type {
   AddDownloadRequest,
@@ -41,6 +39,7 @@ import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./l
 import { listener, type ListenerEnv } from "./listener";
 import { extractChaptersFromUrl } from "./m4bChapters";
 import { getAlbumDetail, getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
+import { androidApp, latestApp, type ReleaseEnv } from "./releases";
 import {
   checkCachedTorrents,
   createTorrent,
@@ -55,7 +54,7 @@ import {
 export { ListenerStore } from "./listener-store";
 export { LibraryStore } from "./store";
 
-export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, ApibayEnv, EasynewsEnv, FreeEnv, DeezerEnv {
+export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, ApibayEnv, EasynewsEnv, FreeEnv, DeezerEnv, ReleaseEnv {
   ASSETS: Pick<Fetcher, "fetch">;
 }
 
@@ -91,7 +90,12 @@ export default {
       if (mine !== undefined) return mine === null ? noContent() : json(mine);
       if (request.method !== "GET") return await change(request, url, env, auth.email);
 
-      if (url.pathname === "/api/app") return json(latestApp());
+      if (url.pathname === "/api/app") return json(latestApp(env));
+      if (url.pathname === "/api/app/android") {
+        const link = await androidApp(env);
+        if (link) return new Response(null, { status: 302, headers: { Location: link, "Cache-Control": "no-store" } });
+        return problem(404, "The new version isn't ready yet. Try again in a few minutes.");
+      }
       if (url.pathname === "/api/profile") {
         return json(profileFor(auth.email));
       }
@@ -177,11 +181,6 @@ export default {
     return problem(404, "Not found.");
   },
 };
-
-/** GitHub builds a version of the phone app when release.json changes on main. */
-function latestApp(): AppRelease {
-  return { ...release, page: `https://github.com/HarryTheDingle/debridspot/releases/tag/ios-v${release.version}` };
-}
 
 function profileFor(email: string): UserProfile {
   const local = email.split("@")[0] ?? email;

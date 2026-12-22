@@ -55,7 +55,7 @@ export interface DownloadChange {
   failed?: boolean;
 }
 
-/** What the phone does for the app. SonePlugin.swift has the other half. */
+/** What the phone does for the app. SonePlugin.swift and SonePlugin.kt have the other half. */
 export interface Native {
   info(): Promise<{ version: string; platform: "ios" | "android" | "web"; signedIn: boolean; server: string }>;
   signIn(): Promise<{ signedIn: boolean }>;
@@ -66,6 +66,10 @@ export interface Native {
   cover(call: { art: string[] }): Promise<{ url: string }>;
   tint(call: { art: string[] }): Promise<{ color: string }>;
   open(call: { url: string }): Promise<void>;
+  /** Fetches a new version of the app and asks to install it. Android only. */
+  install(call: { path: string }): Promise<void>;
+  /** Goes to the home screen. Android only. */
+  leave(): Promise<void>;
   tap(): Promise<void>;
   showOutputs(): Promise<void>;
   read(call: { key: string }): Promise<{ value: string | null }>;
@@ -93,7 +97,8 @@ export interface Native {
 
   addListener(event: "player", listener: (state: PlayerState) => void): Promise<PluginListenerHandle>;
   addListener(event: "download", listener: (change: DownloadChange) => void): Promise<PluginListenerHandle>;
-  addListener(event: "signedOut" | "opened", listener: () => void): Promise<PluginListenerHandle>;
+  /** `back` is Android's back button or gesture. */
+  addListener(event: "signedOut" | "opened" | "back", listener: () => void): Promise<PluginListenerHandle>;
 }
 
 export const onPhone = Capacitor.isNativePlatform();

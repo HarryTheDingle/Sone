@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useShared } from "./context";
 import { RefreshIcon } from "./icons";
-import { native } from "./native";
 import { Round, tap } from "./ui";
 
 /** Refresh and account, at the top of each tab. */
@@ -40,7 +39,7 @@ export function UpdateNotice() {
         <p>{release.notes}</p>
       </div>
       <div className="update-actions">
-        <button type="button" className="capsule small" onClick={() => void native.open({ url: release.page })}>Get it</button>
+        <button type="button" className="capsule small" disabled={update.getting} onClick={() => void update.get()}>{update.getting ? "Fetching…" : "Get it"}</button>
         <button type="button" className="plain" onClick={() => setPutOff(release.version)}>Later</button>
       </div>
     </aside>

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useShared } from "../context";
 import { PhoneIcon, RefreshIcon } from "../icons";
-import { native } from "../native";
 import { ACCENTS, type Accent } from "../theme";
 import { sizeOf } from "../useSaved";
 import { BackHeader, count, Row, Section, Segments, tap } from "../ui";
@@ -75,7 +74,13 @@ export function Settings() {
             onClick={() => nav.go({ page: "saved" })}
           />
           {update.release ? (
-            <Row icon={<RefreshIcon />} title={`Get Sone ${update.release.version}`} detail={update.release.notes} onClick={() => void native.open({ url: update.release!.page })} />
+            <Row
+              icon={<RefreshIcon />}
+              title={update.getting ? "Fetching…" : `Get Sone ${update.release.version}`}
+              detail={update.release.notes}
+              disabled={update.getting}
+              onClick={() => void update.get()}
+            />
           ) : (
             <Row icon={<RefreshIcon />} title={checking ? "Checking…" : "Check for updates"} value={update.version} disabled={checking} onClick={() => void check()} />
           )}

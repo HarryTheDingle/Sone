@@ -1,0 +1,140 @@
+name: Phone apps
+
+# Builds Sone for iPhone and Android. When src/app/release.json has a new version on main, this
+# publishes both as a release. The iPhone app isn't signed: the app used to install it does that.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - android/**
+      - ios/**
+      - src/app/**
+      - src/shared/**
+      - src/web/**
+      - capacitor.config.json
+      - package-lock.json
+      - vite.app.config.ts
+      - .github/workflows/app.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      is-new: ${{ steps.find.outputs.is-new }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: find
+        run: |
+          version=$(jq -r .version src/app/release.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" = refs/heads/main ] && ! gh release view "v$version" > /dev/null 2>&1; then
+            echo "is-new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Macs use up GitHub's free minutes ten times faster, so main only builds what it's going to publish.
+  iphone:
+    needs: version
+    if: github.event_name == 'pull_request' || needs.version.outputs.is-new
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build the pages
+        run: |
+          npm ci
+          npm run app:build
+          npx cap sync ios
+      - name: Build the app
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            MARKETING_VERSION="${{ needs.version.outputs.version }}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | xcbeautify --renderer github-actions
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry Sone.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Sone.ipa
+          path: Sone.ipa
+          retention-days: 3
+
+  android:
+    needs: version
+    if: github.event_name == 'pull_request' || needs.version.outputs.is-new
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build the pages
+        run: |
+          npm ci
+          npm run app:build
+          npx cap sync android
+      - name: Fetch the signing key
+        if: needs.version.outputs.is-new
+        run: |
+          # Android only installs an update signed with the same key as the app it replaces. The key is kept
+          # in a draft release, which only people who can change this repository can see.
+          if ! gh release download android-key --dir "$RUNNER_TEMP" 2> /dev/null; then
+            openssl rand -hex 24 > "$RUNNER_TEMP/password"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/sone.jks" -alias sone -keyalg RSA -keysize 4096 -validity 18000 \
+              -dname "CN=Sone" -storepass:file "$RUNNER_TEMP/password" -keypass:file "$RUNNER_TEMP/password"
+            gh release create android-key "$RUNNER_TEMP/sone.jks" "$RUNNER_TEMP/password" --draft --title "Android signing key: don't delete" \
+              --notes "Sone's Android updates are signed with this. Without it, everyone has to remove the app and install it again."
+          fi
+          password=$(cat "$RUNNER_TEMP/password")
+          echo "::add-mask::$password"
+          echo "SONE_KEYSTORE=$RUNNER_TEMP/sone.jks" >> "$GITHUB_ENV"
+          echo "SONE_KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Build the app
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease -PsoneVersion="${{ needs.version.outputs.version }}" -PsoneBuild="${{ github.run_number }}"
+          cp app/build/outputs/apk/release/*.apk ../Sone.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Sone.apk
+          path: Sone.apk
+          retention-days: 3
+
+  publish:
+    needs: [version, iphone, android]
+    if: needs.version.outputs.is-new
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - run: |
+          jq -r .notes src/app/release.json > notes.txt
+          gh release create "v${{ needs.version.outputs.version }}" Sone.ipa Sone.apk --target "$GITHUB_SHA" \
+            --title "Sone ${{ needs.version.outputs.version }}" --notes-file notes.txt

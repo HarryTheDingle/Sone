@@ -13,6 +13,7 @@
     "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
     "@capacitor/ios": "^9.2.1",
     "@fontsource-variable/familjen-grotesk": "^5.3.1",
