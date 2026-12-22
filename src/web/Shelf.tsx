@@ -1,8 +1,9 @@
 import type { Album } from "../shared/types";
 import { search } from "./search";
 import { Sleeve } from "./Sleeve";
+import { SongList } from "./Songs";
 import type { Player } from "./usePlayer";
-import { albumLink, artistLink } from "./useRoute";
+import { albumLink, artistLink, searchLink } from "./useRoute";
 
 export function AlbumGrid({ albums, playingId }: { albums: Album[]; playingId?: string }) {
   return (
@@ -20,11 +21,19 @@ export function AlbumGrid({ albums, playingId }: { albums: Album[]; playingId?: 
   );
 }
 
-export function LibraryTabs({ page }: { page: "albums" | "artists" }) {
+const TABS = [
+  { page: "albums", href: "#", label: "Albums" },
+  { page: "artists", href: "#artists", label: "Artists" },
+  { page: "playlists", href: "#playlists", label: "Playlists" },
+  { page: "stats", href: "#stats", label: "Stats" },
+] as const;
+
+export function LibraryTabs({ page }: { page: (typeof TABS)[number]["page"] }) {
   return (
     <nav className="tabs" aria-label="Library">
-      <a href="#" aria-current={page === "albums" ? "page" : undefined}>Albums</a>
-      <a href="#artists" aria-current={page === "artists" ? "page" : undefined}>Artists</a>
+      {TABS.map((tab) => (
+        <a key={tab.page} href={tab.href} aria-current={page === tab.page ? "page" : undefined}>{tab.label}</a>
+      ))}
     </nav>
   );
 }
@@ -84,24 +93,7 @@ export function SearchPage({ query, albums, player }: { query: string; albums: A
       {found.songs.length > 0 && (
         <section>
           <h2>Songs</h2>
-          <ul>
-            {found.songs.map(({ album, track }) => (
-              <li key={track.id}>
-                <button
-                  className="song"
-                  disabled={!track.playable}
-                  aria-current={player.track?.id === track.id || undefined}
-                  onClick={() => player.play(album, track)}
-                >
-                  <Sleeve album={album} />
-                  <span>
-                    <strong>{track.title}</strong>
-                    <span>{[album.artist, album.title].filter(Boolean).join(", ")}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <SongList songs={found.songs} source={searchLink(query)} player={player} />
         </section>
       )}
     </div>

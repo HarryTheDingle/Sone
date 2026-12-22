@@ -1,61 +1,98 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
 import { PlayerBar } from "./PlayerBar";
 import { artistsOf } from "./search";
+import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
+import { QueuePage } from "./QueuePage";
 import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs, SearchPage } from "./Shelf";
+import { SongMenu } from "./SongMenu";
+import { StatsPage } from "./StatsPage";
 import { useLibrary } from "./useLibrary";
+import { useListening } from "./useListening";
+import { PersonalContext, usePersonal } from "./usePersonal";
 import { usePlayer, type Player } from "./usePlayer";
+import type { Song } from "./useQueue";
 import { searchLink, useRoute, type Route } from "./useRoute";
 
 export function App() {
   const { albums, error, loading, reload } = useLibrary();
-  const player = withLatestNames(usePlayer(), albums);
+  const songs = useMemo(() => songsById(albums ?? []), [albums]);
+  const livePlayer = usePlayer();
+  useListening(livePlayer);
+  const player = withLatestNames(livePlayer, songs);
   const route = useRoute();
+  const { message, say } = useMessage();
+  const personal = usePersonal(say);
+  const [menuSong, setMenuSong] = useState<Song | null>(null);
 
   return (
-    <div className="app">
-      <header>
-        <a className="wordmark" href="#">Debridspot</a>
-        <SearchBox route={route} />
-        <button className="text" onClick={() => reload(true)} disabled={loading}>
-          {loading ? "Checking TorBox…" : "Check for new music"}
-        </button>
-      </header>
-      <main>
-        {error && (
-          <div className="notice" role="alert">
-            <p>{error}</p>
-            <button className="text" onClick={() => reload(true)}>Try again</button>
-          </div>
-        )}
-        {!albums && !error && <p className="notice">Loading your music…</p>}
-        {albums?.length === 0 && (
-          <div className="notice">
-            <h1>No music here yet</h1>
-            <p>Save an album to TorBox, then choose “Check for new music”.</p>
-          </div>
-        )}
-        {albums && albums.length > 0 && (
-          <Page route={route} albums={albums} player={player} onEdited={() => reload(false)} />
-        )}
-      </main>
-      <PlayerBar player={player} />
-    </div>
+    <PersonalContext value={{ personal, openMenu: setMenuSong }}>
+      <div className="app">
+        <header>
+          <a className="wordmark" href="#">Debridspot</a>
+          <SearchBox route={route} />
+          <button className="text" onClick={() => reload(true)} disabled={loading}>
+            {loading ? "Checking TorBox…" : "Check for new music"}
+          </button>
+        </header>
+        <main>
+          {error && (
+            <div className="notice" role="alert">
+              <p>{error}</p>
+              <button className="text" onClick={() => reload(true)}>Try again</button>
+            </div>
+          )}
+          {!albums && !error && <p className="notice">Loading your music…</p>}
+          {albums?.length === 0 && (
+            <div className="notice">
+              <h1>No music here yet</h1>
+              <p>Save an album to TorBox, then choose “Check for new music”.</p>
+            </div>
+          )}
+          {albums && albums.length > 0 && (
+            <Page route={route} albums={albums} songs={songs} player={player} onEdited={() => reload(false)} />
+          )}
+        </main>
+        <p className="message" role="status">{message}</p>
+        <PlayerBar player={player} />
+        {menuSong && <SongMenu song={menuSong} player={player} say={say} onClose={() => setMenuSong(null)} />}
+      </div>
+    </PersonalContext>
   );
 }
 
 interface PageProps {
   route: Route;
   albums: Album[];
+  songs: SongsById;
   player: Player;
   onEdited(): Promise<void>;
 }
 
-function Page({ route, albums, player, onEdited }: PageProps) {
+function Page({ route, albums, songs, player, onEdited }: PageProps) {
   const playingId = player.album?.id;
   if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
   if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;
+  if (route.page === "favourites") return <FavouritesPage songs={songs} player={player} />;
+  if (route.page === "playlist") return <PlaylistPage key={route.id} id={route.id} songs={songs} player={player} />;
+  if (route.page === "queue") return <QueuePage player={player} />;
+  if (route.page === "playlists") {
+    return (
+      <>
+        <LibraryTabs page="playlists" />
+        <PlaylistsPage songs={songs} />
+      </>
+    );
+  }
+  if (route.page === "stats") {
+    return (
+      <>
+        <LibraryTabs page="stats" />
+        <StatsPage songs={songs} player={player} />
+      </>
+    );
+  }
   if (route.page === "artists") {
     return (
       <>
@@ -101,9 +138,27 @@ function SearchBox({ route }: { route: Route }) {
   );
 }
 
-/** The player keeps the album as it was when it started, so show any names found or corrected since. */
-function withLatestNames(player: Player, albums: Album[] | null): Player {
-  const album = albums?.find((a) => a.id === player.album?.id);
-  const track = album?.tracks.find((t) => t.id === player.track?.id);
-  return album && track ? { ...player, album, track } : player;
+function songsById(albums: Album[]): SongsById {
+  return new Map(albums.flatMap((album) => album.tracks.map((track) => [track.id, { album, track }] as const)));
+}
+
+/** The queue keeps songs as they were when added, so show any names found or corrected since. */
+function withLatestNames(player: Player, songs: SongsById): Player {
+  return {
+    ...player,
+    ...(player.track && songs.get(player.track.id)),
+    upcoming: player.upcoming.map((song) => ({ ...song, ...songs.get(song.track.id) })),
+  };
+}
+
+/** A short confirmation that clears itself. */
+function useMessage() {
+  const [message, setMessage] = useState("");
+  const timer = useRef(0);
+  const say = useCallback((text: string) => {
+    setMessage(text);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMessage(""), 5000);
+  }, []);
+  return { message, say };
 }

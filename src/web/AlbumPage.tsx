@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { Album } from "../shared/types";
 import { EditAlbum } from "./EditAlbum";
-import { DownloadIcon, PauseIcon, PlayIcon } from "./icons";
+import { DownloadIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
+import { PlayButtons, SongRow } from "./Songs";
 import { request } from "./useLibrary";
 import type { Player } from "./usePlayer";
-import { artistLink } from "./useRoute";
+import { albumLink, artistLink } from "./useRoute";
 
 interface Props {
   album: Album;
@@ -15,9 +16,8 @@ interface Props {
 
 export function AlbumPage({ album, player, onEdited }: Props) {
   const [editing, setEditing] = useState(false);
-  const first = album.tracks.find((track) => track.playable);
-  const isCurrent = player.album?.id === album.id;
-  const isPlaying = isCurrent && player.playing;
+  const songs = album.tracks.map((track) => ({ album, track }));
+  const source = albumLink(album.id);
   const discs = new Set(album.tracks.map((track) => track.disc)).size;
 
   if (editing) {
@@ -41,31 +41,28 @@ export function AlbumPage({ album, player, onEdited }: Props) {
           {album.year && <span> {album.year}</span>}
         </p>
         <div className="album-actions">
-          {first && (
-            <button className="primary" onClick={() => (isCurrent ? player.toggle() : player.play(album, first))}>
-              {isPlaying ? <PauseIcon /> : <PlayIcon />}
-              {isPlaying ? "Pause" : isCurrent ? "Resume" : "Play album"}
-            </button>
-          )}
+          <PlayButtons songs={songs} source={source} label="Play album" player={player} />
           <DownloadButton download={album.download} />
           <button className="text" onClick={() => setEditing(true)}>Edit details</button>
         </div>
         <ol className="tracks">
-          {album.tracks.map((track, index) => (
-            <li key={track.id}>
-              {discs > 1 && track.disc !== album.tracks[index - 1]?.disc && <h2>Disc {track.disc}</h2>}
-              <button
-                className="track"
-                disabled={!track.playable}
-                aria-current={player.track?.id === track.id || undefined}
-                onClick={() => player.play(album, track)}
-              >
-                <span className="track-number">{track.number ?? ""}</span>
-                <span>{track.title}</span>
-                <span className="track-format">
-                  {track.playable ? track.format : `${track.format} can't play in a browser`}
-                </span>
-              </button>
+          {songs.map((song, index) => (
+            <li key={song.track.id}>
+              {discs > 1 && song.track.disc !== songs[index - 1]?.track.disc && <h2>Disc {song.track.disc}</h2>}
+              <SongRow song={song}>
+                <button
+                  className="track"
+                  disabled={!song.track.playable}
+                  aria-current={player.track?.id === song.track.id || undefined}
+                  onClick={() => player.play(songs, song, source)}
+                >
+                  <span className="track-number">{song.track.number ?? ""}</span>
+                  <span>{song.track.title}</span>
+                  <span className="track-format">
+                    {song.track.playable ? song.track.format : `${song.track.format} can't play in a browser`}
+                  </span>
+                </button>
+              </SongRow>
             </li>
           ))}
         </ol>
