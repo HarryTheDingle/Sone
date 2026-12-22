@@ -1,9 +1,14 @@
+import { applyDetails, type AlbumDetails } from "../shared/details";
 import type { Library, Source } from "../shared/types";
+import { BadRequest, lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
 import { authenticate, type AuthEnv } from "./auth";
 import { buildAlbums, sortAlbums } from "./library";
+import { LookupUnavailable } from "./musicbrainz";
 import { fileLink, listItems, TorboxError, zipLink, type TorboxEnv } from "./torbox";
 
-export interface Env extends AuthEnv, TorboxEnv {
+export { LibraryStore } from "./store";
+
+export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv {
   ASSETS: Pick<Fetcher, "fetch">;
 }
 
@@ -23,9 +28,9 @@ export default {
         : new Response(auth.message, { status: auth.status, headers: { "Cache-Control": "no-store" } });
     }
     if (!isApi) return env.ASSETS.fetch(request);
-    if (request.method !== "GET") return problem(405, "Method not allowed.");
 
     try {
+      if (request.method !== "GET") return await change(request, url, env);
       if (url.pathname === "/api/library") {
         return json(await library(env, url.searchParams.has("fresh")));
       }
@@ -38,17 +43,59 @@ export default {
         console.error("TorBox request failed", error.code);
         return problem(error.code === "ITEM_NOT_FOUND" ? 404 : 502, error.message);
       }
+      if (error instanceof LookupUnavailable) {
+        console.warn("MusicBrainz lookup failed", error.message);
+        return problem(503, "Album lookups are busy. They'll carry on later.");
+      }
+      if (error instanceof BadRequest) return problem(400, error.message);
       throw error;
     }
     return problem(404, "Not found.");
   },
 };
 
+async function change(request: Request, url: URL, env: Env): Promise<Response> {
+  // The sign-in cookie may be sent with other sites' requests, so only accept our own pages'.
+  if (request.headers.get("Origin") !== url.origin) return problem(403, "Not allowed from another site.");
+
+  const route = `${request.method} ${url.pathname}`;
+  if (route === "POST /api/albums/lookup") return json(await lookUp(env, await body(request)));
+  if (route === "PUT /api/albums/details") return json(await saveEdit(env, await body(request)));
+  if (route === "DELETE /api/albums/details") {
+    await store(env).remove(url.searchParams.get("id") ?? "");
+    return new Response(null, { status: 204 });
+  }
+  return problem(405, "Method not allowed.");
+}
+
+async function body(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    throw new BadRequest("Unexpected request.");
+  }
+}
+
+async function savedDetails(env: Env): Promise<Record<string, AlbumDetails>> {
+  try {
+    return await store(env).all();
+  } catch (error) {
+    // Music should still play when the saved names can't be read.
+    console.error("Couldn't read saved album details", error);
+    return {};
+  }
+}
+
 async function library(env: Env, fresh: boolean): Promise<Library> {
-  const lists = await Promise.all(
-    SOURCES.map(async (source) => buildAlbums(source, await listItems(env, source, fresh))),
-  );
-  return { albums: sortAlbums(lists.flat()) };
+  const [details, ...lists] = await Promise.all([
+    savedDetails(env),
+    ...SOURCES.map(async (source) => buildAlbums(source, await listItems(env, source, fresh))),
+  ]);
+  const albums = lists.flat().map((album) => {
+    const saved = details[album.id];
+    return saved ? applyDetails(album, saved) : album;
+  });
+  return { albums: sortAlbums(albums) };
 }
 
 async function redirectToFile(env: Env, source: Source, itemId: string, fileId: string): Promise<Response> {

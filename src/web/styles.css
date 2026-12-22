@@ -21,7 +21,7 @@ ul, ol { list-style: none; padding: 0; }
 
 .app { min-height: 100dvh; display: flex; flex-direction: column; }
 header, main { width: 100%; max-width: 84rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
-header { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem 1.5rem; padding-block: 1.25rem; }
 main { flex: 1; padding-block: 1rem 4rem; }
 .wordmark { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 
@@ -88,4 +88,42 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
   .album-main { padding-top: 3.2rem; }
   .player { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); gap: 2rem; padding-bottom: 0.75rem; }
   .player-seek { grid-column: auto; }
+}
+
+.search { flex: 1 1 14rem; max-width: 28rem; font: inherit; color: var(--chalk); background: var(--deep); border: 0; border-radius: 99px; padding: 0.7rem 1.2rem; }
+.search::placeholder { color: var(--mist); opacity: 1; }
+
+.tabs { display: flex; gap: 1.5rem; }
+.tabs a { font-size: clamp(1.75rem, 1.3rem + 2vw, 2.75rem); font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; color: #6f9196; }
+.tabs a:hover, .tabs a[aria-current] { color: var(--chalk); }
+
+.artists { margin-top: 1.5rem; }
+.artists a { display: flex; justify-content: space-between; gap: 1rem; padding: 0.8rem 0.75rem; margin-inline: -0.75rem; border-radius: 6px; }
+.artists a:hover { background: var(--lift); }
+.artists strong { font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.artists span { color: var(--mist); white-space: nowrap; }
+.album-artist a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+.results h2 { font-size: 1.5rem; color: var(--chalk); letter-spacing: -0.02em; padding: 2.25rem 0 0; }
+.results .shelf, .results .artists { margin-top: 1rem; }
+.song { width: 100%; display: flex; align-items: center; gap: 0.9rem; text-align: left; padding: 0.5rem 0.75rem; margin-inline: -0.75rem; border-radius: 6px; }
+.song:hover:not(:disabled) { background: var(--lift); }
+.song:disabled { opacity: 0.6; }
+.song .sleeve { width: 3rem; flex: none; }
+.song > span > * { display: block; overflow-wrap: anywhere; }
+.song > span span { color: var(--mist); font-size: 0.9375rem; }
+.song strong { font-weight: 600; }
+.song[aria-current] strong { color: var(--lamp); }
+
+.edit { display: grid; gap: 1.25rem; max-width: 36rem; }
+.edit label { display: grid; gap: 0.35rem; font-weight: 600; }
+.edit input { width: 100%; font: inherit; color: var(--chalk); background: var(--deep); border: 1px solid #4b6f79; border-radius: 6px; padding: 0.65rem 0.8rem; }
+.edit-year { max-width: 8rem; }
+.edit fieldset { display: grid; gap: 0.5rem; border: 0; padding: 0; min-width: 0; }
+.edit legend { font-weight: 600; margin-bottom: 0.35rem; }
+.edit .primary, .edit .secondary { padding-inline: 1.5rem; }
+
+@media (max-width: 40rem) {
+  header { flex-wrap: wrap; }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
 }
