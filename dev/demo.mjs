@@ -47,6 +47,7 @@ function tone(seed) {
   return wav;
 }
 
+let lookups = 0;
 createServer((request, response) => {
   const url = new URL(request.url, origin);
   const reply = (data, detail = null) =>
@@ -86,6 +87,20 @@ createServer((request, response) => {
     const zip = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(18)]);
     return response.writeHead(200, { "Content-Type": "application/zip" }).end(zip);
   }
+  if (url.pathname === "/ws/2/release-group") {
+    // The real service is often briefly busy too.
+    if ((lookups += 1) % 3 === 0) return response.writeHead(503).end();
+    const known = url.searchParams.get("query").includes("Harbour Lights");
+    const group = {
+      id: "11111111-2222-3333-4444-555555555555",
+      title: "Harbour Lights",
+      "primary-type": "Album",
+      "first-release-date": "2003-05-01",
+      "artist-credit": [{ name: "The Lanterns" }],
+    };
+    response.setHeader("Content-Type", "application/json");
+    return response.end(JSON.stringify({ "release-groups": known ? [group] : [] }));
+  }
   const [, id, file] = url.pathname.match(/^\/file\/(\d+)\/(\d+)$/) ?? [];
   if (!id) return response.writeHead(404).end();
   const body = tone(id * 3 + Number(file));
@@ -100,7 +115,7 @@ createServer((request, response) => {
   });
   response.end(body.subarray(start, end + 1));
 }).listen(PORT, "127.0.0.1", () => {
-  const vars = { TORBOX_API_URL: origin, TORBOX_API_KEY: "demo", DEV_USER_EMAIL: "demo@example.com" };
+  const vars = { TORBOX_API_URL: origin, MUSICBRAINZ_URL: origin, TORBOX_API_KEY: "demo", DEV_USER_EMAIL: "demo@example.com" };
   const args = Object.entries(vars).flatMap(([key, value]) => ["--var", `${key}:${value}`]);
   const wrangler = spawn("npx", ["wrangler", "dev", "--port", "8787", ...args], { stdio: "inherit" });
   wrangler.on("exit", (code) => process.exit(code ?? 0));

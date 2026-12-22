@@ -9,7 +9,24 @@
     "ACCESS_AUD": "5639529e189f1b0d465e2662d043660d9add65aad2620e6705e4977cbb1a277b"
   },
   // Pull request builds need this block. Previews get no secrets, so they refuse every visitor.
-  "previews": {},
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        { "name": "LIBRARY", "class_name": "LibraryStore" },
+        { "name": "LISTENERS", "class_name": "ListenerStore" }
+      ]
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LIBRARY", "class_name": "LibraryStore" },
+      { "name": "LISTENERS", "class_name": "ListenerStore" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LibraryStore"] },
+    { "tag": "v2", "new_sqlite_classes": ["ListenerStore"] }
+  ],
   "observability": { "enabled": true },
   "assets": {
     "directory": "./dist",

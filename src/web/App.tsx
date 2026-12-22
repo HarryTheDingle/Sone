@@ -1,184 +1,164 @@
-import { useCallback, useEffect, useState } from "react";
-import type { Album, Library } from "../shared/types";
-import { DownloadIcon, PauseIcon, PlayIcon } from "./icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Album } from "../shared/types";
+import { AlbumPage } from "./AlbumPage";
 import { PlayerBar } from "./PlayerBar";
-import { Sleeve } from "./Sleeve";
+import { artistsOf } from "./search";
+import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
+import { QueuePage } from "./QueuePage";
+import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs, SearchPage } from "./Shelf";
+import { SongMenu } from "./SongMenu";
+import { StatsPage } from "./StatsPage";
+import { useLibrary } from "./useLibrary";
+import { useListening } from "./useListening";
+import { PersonalContext, usePersonal } from "./usePersonal";
 import { usePlayer, type Player } from "./usePlayer";
+import type { Song } from "./useQueue";
+import { searchLink, useRoute, type Route } from "./useRoute";
 
 export function App() {
   const { albums, error, loading, reload } = useLibrary();
-  const player = usePlayer();
-  const openId = useHash();
-  const open = albums?.find((album) => album.id === openId);
+  const songs = useMemo(() => songsById(albums ?? []), [albums]);
+  const livePlayer = usePlayer();
+  useListening(livePlayer);
+  const player = withLatestNames(livePlayer, songs);
+  const route = useRoute();
+  const { message, say } = useMessage();
+  const personal = usePersonal(say);
+  const [menuSong, setMenuSong] = useState<Song | null>(null);
 
   return (
-    <div className="app">
-      <header>
-        <a className="wordmark" href="#">Debridspot</a>
-        <button className="text" onClick={reload} disabled={loading}>
-          {loading ? "Checking TorBox…" : "Check for new music"}
-        </button>
-      </header>
-      <main>
-        {error && (
-          <div className="notice" role="alert">
-            <p>{error}</p>
-            <button className="text" onClick={reload}>Try again</button>
-          </div>
-        )}
-        {!albums && !error && <p className="notice">Loading your music…</p>}
-        {albums && (open ? <AlbumPage key={open.id} album={open} player={player} /> : <Shelf albums={albums} player={player} />)}
-      </main>
-      <PlayerBar player={player} />
-    </div>
+    <PersonalContext value={{ personal, openMenu: setMenuSong }}>
+      <div className="app">
+        <header>
+          <a className="wordmark" href="#">Debridspot</a>
+          <SearchBox route={route} />
+          <button className="text" onClick={() => reload(true)} disabled={loading}>
+            {loading ? "Checking TorBox…" : "Check for new music"}
+          </button>
+        </header>
+        <main>
+          {error && (
+            <div className="notice" role="alert">
+              <p>{error}</p>
+              <button className="text" onClick={() => reload(true)}>Try again</button>
+            </div>
+          )}
+          {!albums && !error && <p className="notice">Loading your music…</p>}
+          {albums?.length === 0 && (
+            <div className="notice">
+              <h1>No music here yet</h1>
+              <p>Save an album to TorBox, then choose “Check for new music”.</p>
+            </div>
+          )}
+          {albums && albums.length > 0 && (
+            <Page route={route} albums={albums} songs={songs} player={player} onEdited={() => reload(false)} />
+          )}
+        </main>
+        <p className="message" role="status">{message}</p>
+        <PlayerBar player={player} />
+        {menuSong && <SongMenu song={menuSong} player={player} say={say} onClose={() => setMenuSong(null)} />}
+      </div>
+    </PersonalContext>
   );
 }
 
-function Shelf({ albums, player }: { albums: Album[]; player: Player }) {
-  if (albums.length === 0) {
+interface PageProps {
+  route: Route;
+  albums: Album[];
+  songs: SongsById;
+  player: Player;
+  onEdited(): Promise<void>;
+}
+
+function Page({ route, albums, songs, player, onEdited }: PageProps) {
+  const playingId = player.album?.id;
+  if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
+  if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;
+  if (route.page === "favourites") return <FavouritesPage songs={songs} player={player} />;
+  if (route.page === "playlist") return <PlaylistPage key={route.id} id={route.id} songs={songs} player={player} />;
+  if (route.page === "queue") return <QueuePage player={player} />;
+  if (route.page === "playlists") {
     return (
-      <div className="notice">
-        <h1>No music here yet</h1>
-        <p>Save an album to TorBox, then choose “Check for new music”.</p>
-      </div>
+      <>
+        <LibraryTabs page="playlists" />
+        <PlaylistsPage songs={songs} />
+      </>
     );
   }
+  if (route.page === "stats") {
+    return (
+      <>
+        <LibraryTabs page="stats" />
+        <StatsPage songs={songs} player={player} />
+      </>
+    );
+  }
+  if (route.page === "artists") {
+    return (
+      <>
+        <LibraryTabs page="artists" />
+        <ArtistList artists={artistsOf(albums)} albums={albums} />
+      </>
+    );
+  }
+  const open = route.page === "album" && albums.find((album) => album.id === route.id);
+  if (open) return <AlbumPage key={open.id} album={open} player={player} onEdited={onEdited} />;
   return (
     <>
-      <h1>Your albums</h1>
-      <ul className="shelf">
-        {albums.map((album) => (
-          <li key={album.id}>
-            <a href={`#${encodeURIComponent(album.id)}`} aria-current={player.album?.id === album.id || undefined}>
-              <Sleeve album={album} />
-              <strong>{album.title}</strong>
-              <span>{album.artist ?? "Unknown artist"}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <LibraryTabs page="albums" />
+      <AlbumGrid albums={albums} playingId={playingId} />
     </>
   );
 }
 
-function AlbumPage({ album, player }: { album: Album; player: Player }) {
-  const first = album.tracks.find((track) => track.playable);
-  const isCurrent = player.album?.id === album.id;
-  const isPlaying = isCurrent && player.playing;
-  const discs = new Set(album.tracks.map((track) => track.disc)).size;
+function SearchBox({ route }: { route: Route }) {
+  const query = route.page === "search" ? route.query : "";
+  const [text, setText] = useState(query);
 
-  return (
-    <article className="album">
-      <div className="album-side">
-        <a className="back" href="#">Your albums</a>
-        <Sleeve album={album} />
-      </div>
-      <div className="album-main">
-        <h1>{album.title}</h1>
-        <p className="album-artist">
-          {album.artist ?? "Unknown artist"}
-          {album.year && <span> {album.year}</span>}
-        </p>
-        <div className="album-actions">
-          {first && (
-            <button className="primary" onClick={() => (isCurrent ? player.toggle() : player.play(album, first))}>
-              {isPlaying ? <PauseIcon /> : <PlayIcon />}
-              {isPlaying ? "Pause" : isCurrent ? "Resume" : "Play album"}
-            </button>
-          )}
-          <DownloadButton download={album.download} />
-        </div>
-        <ol className="tracks">
-          {album.tracks.map((track, index) => (
-            <li key={track.id}>
-              {discs > 1 && track.disc !== album.tracks[index - 1]?.disc && <h2>Disc {track.disc}</h2>}
-              <button
-                className="track"
-                disabled={!track.playable}
-                aria-current={player.track?.id === track.id || undefined}
-                onClick={() => player.play(album, track)}
-              >
-                <span className="track-number">{track.number ?? ""}</span>
-                <span>{track.title}</span>
-                <span className="track-format">
-                  {track.playable ? track.format : `${track.format} can't play in a browser`}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </article>
-  );
-}
+  // Follows Back and Forward, without disturbing the spaces someone is still typing.
+  useEffect(() => setText((now) => (now.trim() === query ? now : query)), [query]);
 
-function DownloadButton({ download }: { download: Album["download"] }) {
-  const [state, setState] = useState<"idle" | "preparing" | "started" | "failed">("idle");
-  const label = download.albums > 1 ? `Download all ${download.albums} albums saved together` : "Download album";
-
-  async function start() {
-    setState("preparing");
-    try {
-      const response = await fetch(download.url);
-      const { url } = (await response.json()) as { url?: string };
-      if (!response.ok || !url) throw new Error("No download link");
-      location.assign(url);
-      setState("started");
-    } catch {
-      setState("failed");
-    }
+  function change(value: string) {
+    setText(value);
+    const next = value.trim() ? searchLink(value.trim()) : "#";
+    // One step in the browser's history for each search, not for each letter.
+    if (route.page === "search") location.replace(next);
+    else if (value.trim()) location.hash = next;
   }
 
   return (
-    <>
-      <button className="secondary" onClick={start} disabled={state === "preparing"}>
-        <DownloadIcon />
-        {state === "preparing" ? "Preparing download…" : label}
-      </button>
-      <p className="download-status" role="status">
-        {state === "started" && "Your zip is on its way. Large albums can take a moment to start."}
-        {state === "failed" && "TorBox couldn't prepare the download. Try again in a minute."}
-      </p>
-    </>
+    <input
+      type="search"
+      className="search"
+      placeholder="Search your music"
+      aria-label="Search your music"
+      value={text}
+      onChange={(event) => change(event.target.value)}
+    />
   );
 }
 
-function useLibrary() {
-  const [albums, setAlbums] = useState<Album[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async (fresh: boolean) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/library${fresh ? "?fresh" : ""}`);
-      const body = (await response.json()) as Library & { error?: string };
-      if (!response.ok) throw new Error(body.error);
-      setAlbums(body.albums);
-    } catch (cause) {
-      // Network failures and expired sign-ins surface as TypeError or bad JSON.
-      const known = cause instanceof Error && cause.constructor === Error && cause.message;
-      setError(known || "Couldn't load your music. Check your connection, or reload the page to sign in again.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => void load(false), [load]);
-  return { albums, error, loading, reload: () => void load(true) };
+function songsById(albums: Album[]): SongsById {
+  return new Map(albums.flatMap((album) => album.tracks.map((track) => [track.id, { album, track }] as const)));
 }
 
-function useHash(): string {
-  const read = () => decodeURIComponent(location.hash.slice(1));
-  const [hash, setHash] = useState(read);
-  useEffect(() => {
-    const update = () => {
-      setHash(read());
-      window.scrollTo(0, 0);
-    };
-    addEventListener("hashchange", update);
-    return () => removeEventListener("hashchange", update);
+/** The queue keeps songs as they were when added, so show any names found or corrected since. */
+function withLatestNames(player: Player, songs: SongsById): Player {
+  return {
+    ...player,
+    ...(player.track && songs.get(player.track.id)),
+    upcoming: player.upcoming.map((song) => ({ ...song, ...songs.get(song.track.id) })),
+  };
+}
+
+/** A short confirmation that clears itself. */
+function useMessage() {
+  const [message, setMessage] = useState("");
+  const timer = useRef(0);
+  const say = useCallback((text: string) => {
+    setMessage(text);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMessage(""), 5000);
   }, []);
-  return hash;
+  return { message, say };
 }

@@ -20,3 +20,7 @@ The app refuses every visitor without a valid sign-in for that Access applicatio
 ## How it works
 
 The Worker lists finished TorBox torrents and web downloads, and treats each folder of audio as an album. Names come from the folders and files. When a track plays, the Worker asks TorBox for a temporary link and redirects the browser to it, so the API key never leaves the server and the audio doesn't pass through Cloudflare.
+
+New albums are looked up on MusicBrainz, which is sent only the artist and album name, and artwork comes from the Cover Art Archive. The answers, and any corrections made with **Edit details**, are kept in a Durable Object shared by everyone who signs in. Corrections change what the app shows and never touch the files in TorBox.
+
+Favourites, playlists and listening stats are private to each person: every signed-in email address has its own Durable Object. A song counts as played after 30 seconds, or half of a shorter song.

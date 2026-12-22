@@ -95,9 +95,11 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, 
   return {
     id: `${source}-${item.id}-${key}`,
     ...info,
-    artUrl: cover ? url(cover) : null,
+    artUrls: cover ? [url(cover)] : [],
     tracks,
     download: { url: `/api/downloads/${source}/${item.id}`, albums: siblings },
+    needsLookup: info.artist !== null,
+    edited: false,
   };
 }
 

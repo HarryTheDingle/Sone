@@ -16,13 +16,16 @@ export interface Album {
   title: string;
   artist: string | null;
   year: number | null;
-  artUrl: string | null;
+  /** Best first. Any of them may fail to load. */
+  artUrls: string[];
   tracks: Track[];
   download: {
     url: string;
     /** TorBox zips a whole item, so albums saved together download together. */
     albums: number;
   };
+  needsLookup: boolean;
+  edited: boolean;
 }
 
 export interface Library {

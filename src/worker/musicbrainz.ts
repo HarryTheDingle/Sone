@@ -1,39 +1,47 @@
 import type { CatalogAlbum, CatalogArtist, CatalogArtistDetail, DiscoverSearchResult } from "../shared/types";
 
 export interface MusicBrainzEnv {
-  /** Overridden by the demo server or tests. */
-  MUSICBRAINZ_API_URL?: string;
+  /** Overridden by the demo server. */
+  MUSICBRAINZ_URL?: string;
 }
 
-const USER_AGENT = "Debridspot/1.0 (https://github.com/HarryTheDingle/debridspot)";
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export interface Match {
+  title: string;
+  artist: string;
+  year: number | null;
+  artUrl: string;
+}
 
-interface MBArtistCredit {
-  name?: string;
+interface ArtistCredit {
+  name: string;
+  joinphrase?: string;
   artist?: { id?: string; name?: string };
 }
 
-interface MBTag {
+interface Tag {
   name?: string;
   count?: number;
 }
 
-interface MBReleaseGroup {
+interface ReleaseGroup {
   id: string;
   title: string;
   "primary-type"?: string | null;
   "first-release-date"?: string | null;
-  "artist-credit"?: MBArtistCredit[];
+  "artist-credit"?: ArtistCredit[];
 }
 
-interface MBArtist {
+interface Artist {
   id: string;
   name: string;
   disambiguation?: string | null;
   country?: string | null;
-  tags?: MBTag[];
-  "release-groups"?: MBReleaseGroup[];
+  tags?: Tag[];
+  "release-groups"?: ReleaseGroup[];
 }
+
+/** MusicBrainz is unreachable or asked us to slow down. Worth trying again later. */
+export class LookupUnavailable extends Error {}
 
 export class MusicBrainzError extends Error {
   constructor(
@@ -44,9 +52,53 @@ export class MusicBrainzError extends Error {
   }
 }
 
+const USER_AGENT = "Debridspot/1.0 (https://github.com/HarryTheDingle/debridspot)";
+const EDITION = /\s*[([][^)\]]*[)\]]\s*$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Finds an album on MusicBrainz. Only accepts the same artist and title, because
+ * wrong artwork is worse than none.
+ */
+export async function findAlbum(env: MusicBrainzEnv, artist: string, title: string): Promise<Match | null> {
+  const plainTitle = title.replace(EDITION, "") || title;
+  const url = new URL("/ws/2/release-group", env.MUSICBRAINZ_URL ?? "https://musicbrainz.org");
+  url.searchParams.set("query", `artist:${quote(artist)} AND releasegroup:${quote(plainTitle)}`);
+  url.searchParams.set("fmt", "json");
+  url.searchParams.set("limit", "10");
+
+  let groups: ReleaseGroup[];
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    groups = ((await response.json()) as { "release-groups"?: ReleaseGroup[] })["release-groups"] ?? [];
+  } catch (error) {
+    throw new LookupUnavailable(error instanceof Error ? error.message : "Unknown error");
+  }
+
+  const matches = groups.filter((group) => {
+    const credits = group["artist-credit"] ?? [];
+    const names = [creditName(group), ...credits.map((c) => c.name), ...credits.map((c) => c.artist?.name ?? "")];
+    return same(group.title, plainTitle) && names.some((name) => same(name, artist));
+  });
+  const best = matches.find((group) => group["primary-type"] === "Album") ?? matches[0];
+  if (!best) return null;
+
+  const year = Number(best["first-release-date"]?.slice(0, 4));
+  return {
+    // Keeps "(Deluxe Edition)" and the like, which MusicBrainz leaves out.
+    title: best.title + title.slice(plainTitle.length),
+    artist: creditName(best),
+    year: year || null,
+    artUrl: `https://coverartarchive.org/release-group/${best.id}/front-500`,
+  };
+}
+
 async function fetchMB<T>(env: MusicBrainzEnv, path: string, params: Record<string, string>): Promise<T> {
-  const base = env.MUSICBRAINZ_API_URL ?? "https://musicbrainz.org";
-  const url = new URL(`/ws/2/${path}`, base);
+  const url = new URL(`/ws/2/${path}`, env.MUSICBRAINZ_URL ?? "https://musicbrainz.org");
   url.searchParams.set("fmt", "json");
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
@@ -70,11 +122,7 @@ function parseYear(date?: string | null): number | null {
   return match ? Number(match[1]) : null;
 }
 
-function coverArtUrl(releaseGroupId: string): string {
-  return `https://coverartarchive.org/release-group/${releaseGroupId}/front-250`;
-}
-
-function toCatalogArtist(artist: MBArtist): CatalogArtist {
+function toCatalogArtist(artist: Artist): CatalogArtist {
   const tags = (artist.tags ?? [])
     .filter((t): t is { name: string; count?: number } => Boolean(t.name))
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
@@ -89,10 +137,9 @@ function toCatalogArtist(artist: MBArtist): CatalogArtist {
   };
 }
 
-function toCatalogAlbum(rg: MBReleaseGroup, fallbackArtist?: { id: string; name: string }): CatalogAlbum {
+function toCatalogAlbum(rg: ReleaseGroup, fallbackArtist?: { id: string; name: string }): CatalogAlbum {
   const credit = rg["artist-credit"]?.[0];
-  const artistName =
-    rg["artist-credit"]?.map((c) => c.name ?? c.artist?.name ?? "").join("") || fallbackArtist?.name || null;
+  const artistName = creditName(rg) || fallbackArtist?.name || null;
   const artistId = credit?.artist?.id ?? fallbackArtist?.id ?? null;
   return {
     id: rg.id,
@@ -101,7 +148,7 @@ function toCatalogAlbum(rg: MBReleaseGroup, fallbackArtist?: { id: string; name:
     artistId,
     year: parseYear(rg["first-release-date"]),
     type: rg["primary-type"] ?? null,
-    artUrl: coverArtUrl(rg.id),
+    artUrl: `https://coverartarchive.org/release-group/${rg.id}/front-250`,
   };
 }
 
@@ -115,11 +162,11 @@ export async function searchCatalog(
 
   const [albumsRes, artistsRes] = await Promise.all([
     type === "artist"
-      ? Promise.resolve({ "release-groups": [] as MBReleaseGroup[] })
-      : fetchMB<{ "release-groups"?: MBReleaseGroup[] }>(env, "release-group", { query: trimmed, limit: "20" }),
+      ? Promise.resolve({ "release-groups": [] as ReleaseGroup[] })
+      : fetchMB<{ "release-groups"?: ReleaseGroup[] }>(env, "release-group", { query: trimmed, limit: "20" }),
     type === "album"
-      ? Promise.resolve({ artists: [] as MBArtist[] })
-      : fetchMB<{ artists?: MBArtist[] }>(env, "artist", { query: trimmed, limit: "12" }),
+      ? Promise.resolve({ artists: [] as Artist[] })
+      : fetchMB<{ artists?: Artist[] }>(env, "artist", { query: trimmed, limit: "12" }),
   ]);
 
   return {
@@ -133,10 +180,32 @@ export async function getArtistDetail(env: MusicBrainzEnv, artistId: string): Pr
   if (!UUID_RE.test(artistId)) {
     throw new MusicBrainzError(400, "Invalid MusicBrainz artist ID.");
   }
-  const data = await fetchMB<MBArtist>(env, `artist/${artistId}`, { inc: "release-groups+tags" });
+  const data = await fetchMB<Artist>(env, `artist/${artistId}`, { inc: "release-groups+tags" });
   const artist = toCatalogArtist(data);
   const albums = (data["release-groups"] ?? [])
     .map((rg) => toCatalogAlbum(rg, { id: artist.id, name: artist.name }))
     .sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.title.localeCompare(b.title));
   return { artist, albums };
+}
+
+function creditName(group: ReleaseGroup): string {
+  return (group["artist-credit"] ?? []).map((credit) => (credit.name ?? credit.artist?.name ?? "") + (credit.joinphrase ?? "")).join("");
+}
+
+function quote(text: string): string {
+  return `"${text.replace(/[\\"]/g, "\\$&")}"`;
+}
+
+function same(a: string, b: string): boolean {
+  const plain = simplify(a);
+  return plain !== "" && plain === simplify(b);
+}
+
+function simplify(text: string): string {
+  return text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/^the\s+/, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }

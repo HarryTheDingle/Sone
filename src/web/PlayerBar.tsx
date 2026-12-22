@@ -1,6 +1,7 @@
-import { NextIcon, PauseIcon, PlayIcon, PreviousIcon } from "./icons";
+import { NextIcon, PauseIcon, PlayIcon, PreviousIcon, QueueIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
 import type { Player } from "./usePlayer";
+import { albumLink } from "./useRoute";
 
 export function PlayerBar({ player }: { player: Player }) {
   const { album, track } = player;
@@ -9,7 +10,7 @@ export function PlayerBar({ player }: { player: Player }) {
 
   return (
     <section className="player" aria-label="Player">
-      <a className="player-track" href={`#${encodeURIComponent(album.id)}`}>
+      <a className="player-track" href={albumLink(album.id)}>
         <Sleeve key={album.id} album={album} />
         <span className="player-names">
           <strong>{track.title}</strong>
@@ -25,9 +26,12 @@ export function PlayerBar({ player }: { player: Player }) {
         <button className="icon play" onClick={player.toggle} aria-label={player.playing ? "Pause" : "Play"}>
           {player.playing ? <PauseIcon /> : <PlayIcon />}
         </button>
-        <button className="icon" onClick={player.next} disabled={!player.hasNext} aria-label="Next track">
+        <button className="icon" onClick={player.next} disabled={player.upcoming.length === 0} aria-label="Next track">
           <NextIcon />
         </button>
+        <a className="icon" href="#queue" aria-label="Queue">
+          <QueueIcon />
+        </a>
       </div>
       <div className="player-seek">
         <span>{clock(player.time)}</span>

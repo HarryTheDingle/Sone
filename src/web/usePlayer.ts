@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Album, Track } from "../shared/types";
+import { moveItem, useQueue, type QueuedSong, type Song } from "./useQueue";
 
 export interface Player {
   album: Album | null;
@@ -9,8 +10,19 @@ export interface Player {
   error: string | null;
   time: number;
   duration: number;
-  hasNext: boolean;
-  play(album: Album, track: Track): void;
+  /** Changes each time a song starts, even if it's the same song again. */
+  playId: number;
+  /** Address of the page the queue was started from. */
+  source: string | null;
+  upcoming: QueuedSong[];
+  /** Replaces the queue with these songs and starts at `first`. */
+  play(songs: Song[], first: Song, source: string): void;
+  playNext(song: Song): void;
+  addToQueue(song: Song): void;
+  jump(key: number): void;
+  moveUpcoming(key: number, by: 1 | -1): void;
+  removeUpcoming(key: number): void;
+  clearUpcoming(): void;
   toggle(): void;
   next(): void;
   previous(): void;
@@ -19,9 +31,11 @@ export interface Player {
 
 export function usePlayer(): Player {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const current = useRef<{ album: Album; track: Track } | null>(null);
   const retried = useRef(false);
-  const [now, setNow] = useState<{ album: Album; track: Track } | null>(null);
+  const queue = useQueue();
+  const { current, step } = queue;
+  const [playId, setPlayId] = useState(0);
+  const [source, setSource] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,28 +45,27 @@ export function usePlayer(): Player {
   // A rejected play() is either an interrupted load or a failure the error event reports.
   const start = (audio: HTMLAudioElement) => void audio.play().catch(() => {});
 
-  const play = useCallback((album: Album, track: Track) => {
+  /** Plays wherever the queue is now, from the beginning. */
+  const playCurrent = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-    current.current = { album, track };
+    const song = current();
+    if (!audio || !song) return;
     retried.current = false;
-    setNow(current.current);
+    setPlayId((id) => id + 1);
     setError(null);
     setTime(0);
     setDuration(0);
-    audio.src = track.url;
+    audio.src = song.track.url;
     start(audio);
-  }, []);
+  }, [current]);
 
-  const step = useCallback(
+  const go = useCallback(
     (by: 1 | -1) => {
-      if (!current.current) return false;
-      const { album, track } = current.current;
-      const target = neighbour(album, track, by);
-      if (target) play(album, target);
-      return target !== undefined;
+      const moved = step(by);
+      if (moved) playCurrent();
+      return moved;
     },
-    [play],
+    [step, playCurrent],
   );
 
   useEffect(() => {
@@ -71,10 +84,10 @@ export function usePlayer(): Player {
     });
     on("timeupdate", () => setTime(audio.currentTime));
     on("durationchange", () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0));
-    on("ended", () => void step(1));
+    on("ended", () => void go(1));
     on("error", () => {
-      if (!current.current) return;
-      const { track } = current.current;
+      const track = current()?.track;
+      if (!track || !audio.src) return;
       // After a long pause the temporary link may have expired, so ask for a new one once.
       if (!retried.current) {
         retried.current = true;
@@ -90,12 +103,18 @@ export function usePlayer(): Player {
     });
 
     return () => {
-      current.current = null;
       audio.pause();
       audio.removeAttribute("src");
       audioRef.current = null;
     };
-  }, [step]);
+  }, [current, go]);
+
+  const now = queue.songs[queue.index];
+
+  function add(song: Song, where: "next" | "last") {
+    queue.insert(song, where);
+    if (!now) go(1);
+  }
 
   return {
     album: now?.album ?? null,
@@ -105,30 +124,39 @@ export function usePlayer(): Player {
     error,
     time,
     duration,
-    hasNext: now ? neighbour(now.album, now.track, 1) !== undefined : false,
-    play,
+    playId,
+    source,
+    upcoming: queue.songs.slice(queue.index + 1),
+    play(songs, first, from) {
+      if (!queue.replace(songs, first)) return;
+      setSource(from);
+      playCurrent();
+    },
+    playNext: (song) => add(song, "next"),
+    addToQueue: (song) => add(song, "last"),
+    jump(key) {
+      if (queue.jump(key)) playCurrent();
+    },
+    moveUpcoming: (key, by) => queue.setUpcoming((songs) => moveItem(songs, songs.findIndex((s) => s.key === key), by)),
+    removeUpcoming: (key) => queue.setUpcoming((songs) => songs.filter((song) => song.key !== key)),
+    clearUpcoming: () => queue.setUpcoming(() => []),
     toggle() {
       const audio = audioRef.current;
-      if (!audio || !current.current) return;
-      if (error) play(current.current.album, current.current.track);
+      if (!audio || !now) return;
+      if (error) playCurrent();
       else if (audio.paused) start(audio);
       else audio.pause();
     },
-    next: () => void step(1),
+    next: () => void go(1),
     previous() {
       const audio = audioRef.current;
       if (!audio) return;
       // Like most players: restart the track first, then go back one.
-      if (audio.currentTime > 3 || !step(-1)) audio.currentTime = 0;
+      if (audio.currentTime > 3 || !go(-1)) audio.currentTime = 0;
     },
     seek(seconds) {
       if (audioRef.current) audioRef.current.currentTime = seconds;
       setTime(seconds);
     },
   };
-}
-
-function neighbour(album: Album, track: Track, by: 1 | -1): Track | undefined {
-  const playable = album.tracks.filter((t) => t.playable);
-  return playable[playable.findIndex((t) => t.id === track.id) + by];
 }
