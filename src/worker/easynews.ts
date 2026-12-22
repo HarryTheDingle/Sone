@@ -1,4 +1,5 @@
 import type { EasynewsRelease } from "../shared/types";
+import { cleanSearchQuery } from "./knaben";
 
 export interface EasynewsEnv {
   EASYNEWS_USERNAME?: string;
@@ -78,7 +79,7 @@ function isAllowedEasynewsUrl(raw: string, env: EasynewsEnv): URL | null {
 
 export async function searchEasynews(env: EasynewsEnv, query: string, limit = 30): Promise<EasynewsRelease[]> {
   if (!isEasynewsConfigured(env)) return [];
-  const trimmed = query.trim();
+  const trimmed = cleanSearchQuery(query);
   if (!trimmed) return [];
 
   const base = env.EASYNEWS_API_URL ?? "https://members.easynews.com";

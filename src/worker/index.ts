@@ -11,11 +11,13 @@ import type {
   Source,
 } from "../shared/types";
 import { lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
+import { searchApibay, type ApibayEnv } from "./apibay";
 import { authenticate, type AuthEnv } from "./auth";
 import {
   getDeezerAlbumDetail,
   getDeezerArtistDetail,
   isDeezerId,
+  resolveTrackToAlbum,
   searchDeezerCatalog,
   type DeezerEnv,
 } from "./deezer";
@@ -30,7 +32,7 @@ import {
 } from "./easynews";
 import { freeAlbum, FreeMusicError, searchFree, type FreeEnv } from "./free";
 import { BadRequest, readBody } from "./input";
-import { searchKnaben, type KnabenEnv } from "./knaben";
+import { cleanSearchQuery, searchKnaben, type KnabenEnv } from "./knaben";
 import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./library";
 import { listener, type ListenerEnv } from "./listener";
 import { getAlbumDetail, getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
@@ -48,7 +50,7 @@ import {
 export { ListenerStore } from "./listener-store";
 export { LibraryStore } from "./store";
 
-export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv, FreeEnv, DeezerEnv {
+export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, ApibayEnv, EasynewsEnv, FreeEnv, DeezerEnv {
   ASSETS: Pick<Fetcher, "fetch">;
 }
 
@@ -108,7 +110,13 @@ export default {
       if (url.pathname === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
         const cachedOnly = url.searchParams.get("cachedOnly") === "true" || url.searchParams.get("cachedOnly") === "1";
-        return json(await searchReleases(env, q, cachedOnly));
+        return json(
+          await searchReleases(env, q, cachedOnly, {
+            artist: url.searchParams.get("artist") ?? undefined,
+            album: url.searchParams.get("album") ?? undefined,
+            track: url.searchParams.get("track") ?? undefined,
+          }),
+        );
       }
       if (url.pathname === "/api/easynews/stream") {
         const target = url.searchParams.get("target") ?? "";
@@ -301,7 +309,71 @@ async function discoverSearch(
   return await searchCatalog(env, query, type);
 }
 
-async function searchReleases(env: Env, query: string, cachedOnly: boolean): Promise<ReleaseSearchResult> {
+interface SearchHints {
+  artist?: string;
+  album?: string;
+  track?: string;
+}
+
+const FORMAT_QUALITY: Record<string, number> = {
+  FLAC: 100,
+  ALAC: 95,
+  WAV: 90,
+  OPUS: 75,
+  M4A: 70,
+  AAC: 70,
+  OGG: 65,
+  MP3: 60,
+};
+
+function fileListMatchesTrack(files: Array<{ name: string }>, track: string): boolean {
+  const tokens = cleanSearchQuery(track)
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  if (tokens.length === 0) return false;
+  return files.some((f) => {
+    const lower = f.name.toLowerCase();
+    return tokens.every((tok) => lower.includes(tok));
+  });
+}
+
+async function queryTorrentSources(
+  env: Env,
+  queries: string[],
+): Promise<{ torrents: import("../shared/types").TorrentRelease[]; knabenOk: boolean }> {
+  const uniqueQueries = [...new Set(queries.map((q) => cleanSearchQuery(q)).filter(Boolean))].slice(0, 3);
+  const settled = await Promise.allSettled(
+    uniqueQueries.flatMap((q) => [
+      searchKnaben(env, q, 40).then((items) => ({ source: "knaben" as const, items })),
+      searchApibay(env, q, 30).then((items) => ({ source: "apibay" as const, items })),
+    ]),
+  );
+
+  let knabenOk = false;
+  const byKey = new Map<string, import("../shared/types").TorrentRelease>();
+
+  for (const res of settled) {
+    if (res.status !== "fulfilled") continue;
+    if (res.value.source === "knaben") knabenOk = true;
+    for (const item of res.value.items) {
+      const key = item.hash ?? item.id;
+      const existing = byKey.get(key);
+      if (!existing || item.seeders > existing.seeders) {
+        byKey.set(key, item);
+      }
+    }
+  }
+
+  return { torrents: [...byKey.values()], knabenOk };
+}
+
+async function searchReleases(
+  env: Env,
+  query: string,
+  cachedOnly: boolean,
+  hints: SearchHints = {},
+): Promise<ReleaseSearchResult> {
   const trimmed = query.trim();
   const easynewsEnabled = isEasynewsConfigured(env);
   if (!trimmed) {
@@ -317,32 +389,83 @@ async function searchReleases(env: Env, query: string, cachedOnly: boolean): Pro
     };
   }
 
-  const [knabenResult, easynewsResult] = await Promise.allSettled([
-    searchKnaben(env, trimmed),
-    easynewsEnabled ? searchEasynews(env, trimmed) : Promise.resolve([]),
+  // If no explicit artist/album was provided, try resolving a song title to its parent album via Deezer
+  // so we search for the album torrent (torrents are almost always albums, not single tracks).
+  let artist = hints.artist?.trim() || "";
+  let album = hints.album?.trim() || "";
+  let track = hints.track?.trim() || "";
+  if (!artist && !album) {
+    const resolved = await resolveTrackToAlbum(env, trimmed);
+    if (resolved) {
+      artist = resolved.artist;
+      album = resolved.album;
+      if (!track) track = resolved.track;
+    }
+  }
+
+  const candidateQueries: string[] = [trimmed];
+  if (artist && album) {
+    candidateQueries.push(`${artist} ${album}`);
+  }
+
+  const [{ torrents: initialTorrents, knabenOk }, easynewsResult] = await Promise.all([
+    queryTorrentSources(env, candidateQueries),
+    easynewsEnabled ? Promise.allSettled([searchEasynews(env, trimmed)]).then((r) => r[0]!) : Promise.resolve({ status: "fulfilled" as const, value: [] }),
   ]);
 
-  let torrents = knabenResult.status === "fulfilled" ? knabenResult.value : [];
+  let torrents = initialTorrents;
   const easynews = easynewsResult.status === "fulfilled" ? easynewsResult.value : [];
 
-  const hashes = torrents.map((t) => t.hash).filter((h): h is string => Boolean(h));
   let torboxCacheStatus: "ok" | "skipped" | "error" = "skipped";
-
-  if (hashes.length > 0 && env.TORBOX_API_KEY) {
+  const applyCacheCheck = async (list: import("../shared/types").TorrentRelease[]) => {
+    const hashes = list.map((t) => t.hash).filter((h): h is string => Boolean(h));
+    if (hashes.length === 0 || !env.TORBOX_API_KEY) return list;
     try {
       const cachedMap = await checkCachedTorrents(env, hashes);
       torboxCacheStatus = "ok";
-      torrents = torrents.map((t) => {
+      return list.map((t) => {
         const files = t.hash ? cachedMap.get(t.hash) : undefined;
-        return files ? { ...t, cached: true, files } : t;
+        if (!files) return t;
+        return {
+          ...t,
+          cached: true,
+          files,
+          matchedTrack: track ? fileListMatchesTrack(files, track) : undefined,
+        };
       });
     } catch (error) {
       console.error("TorBox cache check failed", error instanceof TorboxError ? error.code : error);
       torboxCacheStatus = "error";
+      return list;
+    }
+  };
+
+  torrents = await applyCacheCheck(torrents);
+
+  // Discography fallback: if nothing is cached on TorBox yet and we know the artist,
+  // check "<artist> discography" and "<artist> flac" so cached discographies surface.
+  if (artist && env.TORBOX_API_KEY && !torrents.some((t) => t.cached)) {
+    const { torrents: extra } = await queryTorrentSources(env, [`${artist} discography`, `${artist} flac`]);
+    const existingHashes = new Set(torrents.map((t) => t.hash ?? t.id));
+    const freshExtra = extra.filter((t) => !existingHashes.has(t.hash ?? t.id));
+    if (freshExtra.length > 0) {
+      const checkedExtra = await applyCacheCheck(freshExtra);
+      torrents = [...torrents, ...checkedExtra];
     }
   }
 
-  torrents.sort((a, b) => Number(b.cached) - Number(a.cached) || b.seeders - a.seeders);
+  torrents.sort((a, b) => {
+    const trackDiff = Number(Boolean(b.matchedTrack)) - Number(Boolean(a.matchedTrack));
+    if (trackDiff !== 0) return trackDiff;
+    const cacheDiff = Number(b.cached) - Number(a.cached);
+    if (cacheDiff !== 0) return cacheDiff;
+    const fmtDiff =
+      (FORMAT_QUALITY[(b.format ?? "").toUpperCase()] ?? 30) -
+      (FORMAT_QUALITY[(a.format ?? "").toUpperCase()] ?? 30);
+    if (a.cached && b.cached && fmtDiff !== 0) return fmtDiff;
+    return b.seeders - a.seeders;
+  });
+
   if (cachedOnly) {
     torrents = torrents.filter((t) => t.cached);
   }
@@ -352,7 +475,7 @@ async function searchReleases(env: Env, query: string, cachedOnly: boolean): Pro
     torrents,
     easynews,
     sources: {
-      knaben: knabenResult.status === "fulfilled" ? "ok" : "error",
+      knaben: knabenOk ? "ok" : "error",
       easynews: !easynewsEnabled ? "unconfigured" : easynewsResult.status === "fulfilled" ? "ok" : "error",
       torboxCache: torboxCacheStatus,
     },

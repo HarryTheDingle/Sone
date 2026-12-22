@@ -24,8 +24,22 @@ interface KnabenResponse {
 const BTIH_RE = /xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})/i;
 const FORMAT_RE = /\b(FLAC|ALAC|WAV|MP3|AAC|OPUS|OGG|DSD|APE|M4A)\b/i;
 
-/** Audio category on Knaben (covers MP3, Lossless/FLAC, etc.). */
-const AUDIO_CATEGORIES = [1000000];
+/** Audio parent + subcategories on Knaben (MP3, Lossless/FLAC, etc.). */
+const AUDIO_CATEGORIES = [1000000, 1001000, 1002000, 1003000, 1004000, 1005000];
+
+/**
+ * Strips edition/remaster/featuring suffixes and punctuation that cause
+ * torrent trackers and Usenet search to return zero hits.
+ */
+export function cleanSearchQuery(raw: string): string {
+  return raw
+    .replace(/\((?:[^)]*(?:remaster|deluxe|edition|version|expanded|anniversary|explicit|clean|bonus|feat\.?|ft\.?|live|mono|stereo)[^)]*)\)/gi, " ")
+    .replace(/\[(?:[^\]]*(?:remaster|deluxe|edition|version|expanded|anniversary|explicit|clean|bonus|feat\.?|ft\.?)[^\]]*)\]/gi, " ")
+    .replace(/\b(?:feat\.?|ft\.?)\s+[^-–(]+/gi, " ")
+    .replace(/[:"'?!&/\\()[\]]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function extractHash(hit: { hash?: string | null; magnetUrl?: string | null }): string | null {
   if (hit.hash && /^[a-f0-9]{40}$/i.test(hit.hash.trim())) {
@@ -40,8 +54,8 @@ export function detectFormat(title: string): string | null {
   return match ? match[1]!.toUpperCase() : null;
 }
 
-export async function searchKnaben(env: KnabenEnv, query: string, limit = 40): Promise<TorrentRelease[]> {
-  const trimmed = query.trim();
+export async function searchKnaben(env: KnabenEnv, query: string, limit = 50): Promise<TorrentRelease[]> {
+  const trimmed = cleanSearchQuery(query);
   if (!trimmed) return [];
 
   const endpoint = env.KNABEN_API_URL ?? "https://api.knaben.org/v1";

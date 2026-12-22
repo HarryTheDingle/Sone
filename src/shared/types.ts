@@ -94,10 +94,22 @@ export interface CatalogAlbumDetail {
   tracks: CatalogTrack[];
 }
 
+export interface CatalogTrackHit {
+  id: string;
+  title: string;
+  artist: string;
+  artistId: string | null;
+  album: string;
+  albumId: string | null;
+  artUrl: string;
+  durationMs: number | null;
+}
+
 export interface DiscoverSearchResult {
   query: string;
   albums: CatalogAlbum[];
   artists: CatalogArtist[];
+  tracks?: CatalogTrackHit[];
 }
 
 export interface CatalogArtistDetail {
@@ -122,6 +134,8 @@ export interface TorrentRelease {
   format: string | null;
   cached: boolean;
   files: CachedFile[];
+  /** True when TorBox's cached file list explicitly contains the searched track. */
+  matchedTrack?: boolean;
 }
 
 export interface EasynewsRelease {

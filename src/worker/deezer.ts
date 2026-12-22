@@ -36,6 +36,8 @@ interface DzTrack {
   duration?: number;
   track_position?: number;
   disk_number?: number;
+  artist?: { id: number; name: string };
+  album?: { id: number; title: string; cover_medium?: string; cover_big?: string };
 }
 
 async function fetchDeezer<T>(env: DeezerEnv, path: string, params: Record<string, string> = {}): Promise<T> {
@@ -98,22 +100,55 @@ export async function searchDeezerCatalog(
   type: "all" | "album" | "artist" = "all",
 ): Promise<DiscoverSearchResult> {
   const trimmed = query.trim();
-  if (!trimmed) return { query: trimmed, albums: [], artists: [] };
+  if (!trimmed) return { query: trimmed, albums: [], artists: [], tracks: [] };
 
-  const [albumsRes, artistsRes] = await Promise.all([
+  const [albumsRes, artistsRes, tracksRes] = await Promise.all([
     type === "artist"
       ? Promise.resolve({ data: [] as DzAlbum[] })
       : fetchDeezer<{ data?: DzAlbum[] }>(env, "/search/album", { q: trimmed, limit: "20" }),
     type === "album"
       ? Promise.resolve({ data: [] as DzArtist[] })
       : fetchDeezer<{ data?: DzArtist[] }>(env, "/search/artist", { q: trimmed, limit: "10" }),
+    type !== "all"
+      ? Promise.resolve({ data: [] as DzTrack[] })
+      : fetchDeezer<{ data?: DzTrack[] }>(env, "/search/track", { q: trimmed, limit: "12" }),
   ]);
+
+  const tracks = (tracksRes.data ?? []).map((t) => ({
+    id: `dz-${t.id}`,
+    title: t.title,
+    artist: t.artist?.name ?? "Unknown artist",
+    artistId: t.artist ? `dz-${t.artist.id}` : null,
+    album: t.album?.title ?? t.title,
+    albumId: t.album ? `dz-${t.album.id}` : null,
+    artUrl: t.album?.cover_big ?? t.album?.cover_medium ?? "",
+    durationMs: typeof t.duration === "number" ? t.duration * 1000 : null,
+  }));
 
   return {
     query: trimmed,
     albums: (albumsRes.data ?? []).map((a) => toCatalogAlbum(a)),
     artists: (artistsRes.data ?? []).map(toCatalogArtist),
+    tracks,
   };
+}
+
+/**
+ * Resolves a free-text song query (e.g. "Bohemian Rhapsody") to its artist + parent album
+ * so torrent searches can find the album/discography on TorBox.
+ */
+export async function resolveTrackToAlbum(
+  env: DeezerEnv,
+  query: string,
+): Promise<{ artist: string; album: string; track: string } | null> {
+  try {
+    const res = await fetchDeezer<{ data?: DzTrack[] }>(env, "/search/track", { q: query, limit: "3" });
+    const hit = res.data?.find((t) => t.artist?.name && t.album?.title);
+    if (!hit?.artist?.name || !hit.album?.title) return null;
+    return { artist: hit.artist.name, album: hit.album.title, track: hit.title };
+  } catch {
+    return null;
+  }
 }
 
 export async function getDeezerArtistDetail(env: DeezerEnv, prefixedId: string): Promise<CatalogArtistDetail> {

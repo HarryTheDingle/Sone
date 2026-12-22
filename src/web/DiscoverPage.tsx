@@ -169,6 +169,35 @@ export function UnifiedSearchPage({
           {error && <p className="notice" role="alert">{error}</p>}
           {catalog && (
             <div className="results">
+              {catalog.tracks && catalog.tracks.length > 0 && (
+                <section className="home-section">
+                  <div className="section-head">
+                    <h2>Songs</h2>
+                  </div>
+                  <ul className="compact-tracks">
+                    {catalog.tracks.slice(0, 6).map((t) => (
+                      <li key={t.id} className="compact-track">
+                        <a
+                          className="compact-track-btn"
+                          href={t.albumId ? discoverAlbumLink(t.albumId) : "#discover"}
+                        >
+                          <Sleeve album={{ title: t.album, artist: t.artist, artUrls: t.artUrl ? [t.artUrl] : [] }} />
+                          <span className="compact-track-text">
+                            <strong>{t.title}</strong>
+                            <span>{t.artist} · {t.album}</span>
+                          </span>
+                        </a>
+                        <span className="track-duration">{formatMs(t.durationMs)}</span>
+                        {t.albumId && (
+                          <a className="pill-chip" href={discoverAlbumLink(t.albumId)}>
+                            Open album
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               {catalog.albums.length > 0 && (
                 <section className="home-section">
                   <div className="section-head">
@@ -319,9 +348,12 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
   const query = detail ? [detail.album.artist, detail.album.title].filter(Boolean).join(" ") : "";
 
   useEffect(() => {
-    if (!query) return;
+    if (!query || !detail) return;
     let cancelled = false;
-    request<ReleaseSearchResult>(`/api/search?q=${encodeURIComponent(query)}`)
+    const params = new URLSearchParams({ q: query });
+    if (detail.album.artist) params.set("artist", detail.album.artist);
+    if (detail.album.title) params.set("album", detail.album.title);
+    request<ReleaseSearchResult>(`/api/search?${params.toString()}`)
       .then((data) => {
         if (!cancelled) setReleases(data);
       })
@@ -329,7 +361,7 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, detail]);
 
   const bestTorrent = useMemo(() => {
     if (!releases || releases.torrents.length === 0) return null;
@@ -798,6 +830,7 @@ function TorrentRow({
         <div className="release-info">
           <strong>{release.title}</strong>
           <div className="release-meta">
+            {release.matchedTrack && <span className="badge badge-cached">Contains song</span>}
             {release.cached && <span className="badge badge-cached">Instant · Cached</span>}
             {release.format && <span className="badge">{release.format}</span>}
             <span>{formatBytes(release.sizeBytes)}</span>
