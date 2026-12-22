@@ -45,88 +45,112 @@ function rankEasynews(e: EasynewsRelease): number {
   return (QUALITY_RANK[e.format.toUpperCase()] ?? 30) * 1000 + Math.min(e.sizeBytes / 1_000_000, 999);
 }
 
-export function DiscoverPage({ albums, player, say, onAdded }: DiscoverProps) {
-  const [input, setInput] = useState("");
+export function UnifiedSearchPage({
+  query,
+  albums,
+  player,
+  say,
+  onAdded,
+  libraryMatches,
+}: DiscoverProps & {
+  query: string;
+  libraryMatches: { artists: string[]; albums: Album[]; songs: Song[] };
+}) {
+  const [scope, setScope] = useState<"all" | "library" | "discover">("all");
   const [catalog, setCatalog] = useState<DiscoverSearchResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [directQuery, setDirectQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
   const owned = useMemo(() => ownedLookup(albums), [albums]);
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const q = input.trim();
-    if (!q) return;
-    setDirectQuery(q);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 350);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    if (!debouncedQuery) {
+      setCatalog(null);
+      return;
+    }
+    let cancelled = false;
     setLoading(true);
     setError(null);
-    try {
-      const result = await request<DiscoverSearchResult>(`/api/discover/search?q=${encodeURIComponent(q)}&type=all`);
-      setCatalog(result);
-    } catch (cause) {
-      setError(messageFrom(cause, "Couldn't search MusicBrainz."));
-    } finally {
-      setLoading(false);
-    }
-  }
+    request<DiscoverSearchResult>(`/api/discover/search?q=${encodeURIComponent(debouncedQuery)}&type=all`)
+      .then((res) => {
+        if (!cancelled) setCatalog(res);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(messageFrom(cause, "Couldn't search catalog."));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]);
+
+  const hasLibrary =
+    libraryMatches.artists.length > 0 || libraryMatches.albums.length > 0 || libraryMatches.songs.length > 0;
 
   return (
     <div className="discover">
-      <div className="discover-hero">
-        <h1>Discover</h1>
-        <form className="discover-form" onSubmit={submit}>
-          <input
-            type="search"
-            placeholder="Search artists, albums, or songs…"
-            aria-label="Search for music to add"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-          />
-          <button className="primary" type="submit" disabled={loading || !input.trim()}>
-            {loading ? "Searching…" : "Search"}
-          </button>
-        </form>
+      <div className="tabs" role="tablist" aria-label="Search scope">
+        <button type="button" className="pill-chip" aria-pressed={scope === "all"} onClick={() => setScope("all")}>
+          All
+        </button>
+        <button type="button" className="pill-chip" aria-pressed={scope === "library"} onClick={() => setScope("library")}>
+          In Your Library
+        </button>
+        <button type="button" className="pill-chip" aria-pressed={scope === "discover"} onClick={() => setScope("discover")}>
+          Discover &amp; Add
+        </button>
       </div>
 
-      {!catalog && !directQuery && (
-        <p className="notice">
-          Search for any artist or album to browse tracklists, add full albums via TorBox, or add &amp; stream
-          individual songs via Easynews.
-        </p>
-      )}
-
-      {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      )}
-
-      {catalog && (
+      {scope !== "discover" && hasLibrary && (
         <div className="results">
-          {catalog.albums.length > 0 && (
+          {libraryMatches.albums.length > 0 && (
             <section className="home-section">
               <div className="section-head">
-                <h2>Albums</h2>
+                <h2>In Your Library · Albums</h2>
               </div>
-              <CatalogAlbumGrid albums={catalog.albums} owned={owned} />
+              <ul className="shelf">
+                {libraryMatches.albums.map((album) => (
+                  <li key={album.id} className="card">
+                    <a href={albumLink(album.id)} aria-current={player.album?.id === album.id || undefined}>
+                      <div className="card-art">
+                        <Sleeve album={album} />
+                        <span className="card-badge">In Library</span>
+                      </div>
+                      <strong>{album.title}</strong>
+                      <span>{album.artist ?? "Unknown artist"}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
-
-          {catalog.artists.length > 0 && (
+          {libraryMatches.songs.length > 0 && (
             <section className="home-section">
               <div className="section-head">
-                <h2>Artists</h2>
+                <h2>In Your Library · Songs</h2>
               </div>
-              <ul className="artists">
-                {catalog.artists.map((artist) => (
-                  <li key={artist.id}>
-                    <a href={discoverArtistLink(artist.id)}>
-                      <strong>
-                        {artist.name}
-                        {artist.disambiguation ? <em className="discover-note"> ({artist.disambiguation})</em> : null}
-                      </strong>
-                      <span>{[artist.country, ...artist.tags.slice(0, 2)].filter(Boolean).join(" · ")}</span>
-                    </a>
+              <ul className="compact-tracks">
+                {libraryMatches.songs.slice(0, 8).map((song) => (
+                  <li key={song.track.id} className="compact-track">
+                    <button
+                      type="button"
+                      className="compact-track-btn"
+                      aria-current={player.track?.id === song.track.id || undefined}
+                      onClick={() => player.play(libraryMatches.songs, song, `#search/${encodeURIComponent(query)}`)}
+                    >
+                      <Sleeve album={song.album} />
+                      <span className="compact-track-text">
+                        <strong>{song.track.title}</strong>
+                        <span>{song.album.artist ?? song.album.title}</span>
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -135,14 +159,70 @@ export function DiscoverPage({ albums, player, say, onAdded }: DiscoverProps) {
         </div>
       )}
 
-      {directQuery && (
-        <CollatedReleasePanel
-          query={directQuery}
-          player={player}
-          say={say}
-          onAdded={onAdded}
-        />
+      {scope === "library" && !hasLibrary && (
+        <p className="notice">Nothing in your library matches “{query}”. Switch to “Discover &amp; Add” to find it.</p>
       )}
+
+      {scope !== "library" && (
+        <>
+          {loading && <p className="notice">Searching catalog for “{debouncedQuery}”…</p>}
+          {error && <p className="notice" role="alert">{error}</p>}
+          {catalog && (
+            <div className="results">
+              {catalog.albums.length > 0 && (
+                <section className="home-section">
+                  <div className="section-head">
+                    <h2>Catalog Albums</h2>
+                  </div>
+                  <CatalogAlbumGrid albums={catalog.albums} owned={owned} />
+                </section>
+              )}
+              {catalog.artists.length > 0 && (
+                <section className="home-section">
+                  <div className="section-head">
+                    <h2>Catalog Artists</h2>
+                  </div>
+                  <ul className="artists">
+                    {catalog.artists.map((artist) => (
+                      <li key={artist.id}>
+                        <a href={discoverArtistLink(artist.id)}>
+                          <strong>
+                            {artist.name}
+                            {artist.disambiguation ? <em className="discover-note"> ({artist.disambiguation})</em> : null}
+                          </strong>
+                          <span>{[artist.country, ...artist.tags.slice(0, 2)].filter(Boolean).join(" · ")}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+
+          {debouncedQuery && (
+            <CollatedReleasePanel query={debouncedQuery} player={player} say={say} onAdded={onAdded} />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function DiscoverPage() {
+  return (
+    <div className="discover">
+      <div className="discover-hero">
+        <h1>Discover</h1>
+        <p className="notice">
+          Use the search bar at the top to search your library and the full music catalog at once—click any album to
+          browse its tracklist, add full albums via TorBox, or save &amp; stream individual songs via Easynews.
+        </p>
+        <div className="album-actions">
+          <a className="secondary" href="#wishlist">Wishlist</a>
+          <a className="secondary" href="#free">Free Music (Archive &amp; Jamendo)</a>
+        </div>
+      </div>
     </div>
   );
 }

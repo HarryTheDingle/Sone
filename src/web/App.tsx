@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
-import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, ownedLookup } from "./DiscoverPage";
+import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, ownedLookup, UnifiedSearchPage } from "./DiscoverPage";
 import { FreeAlbumPage, FreePage } from "./FreePage";
 import { HomePage } from "./HomePage";
 import { BackIcon, ForwardIcon, RefreshIcon, SearchIcon } from "./icons";
 import { PlayerBar } from "./PlayerBar";
 import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
 import { QueuePage } from "./QueuePage";
-import { artistsOf } from "./search";
-import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs, SearchPage } from "./Shelf";
+import { artistsOf, search as searchLibrary } from "./search";
+import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs } from "./Shelf";
 import { Sidebar } from "./Sidebar";
 import { SongMenu } from "./SongMenu";
 import { StatsPage } from "./StatsPage";
@@ -31,7 +31,7 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
-  const isDiscover = ["discover", "discover-artist", "discover-album", "wishlist", "free", "free-album"].includes(route.page);
+  const isDiscover = ["discover", "discover-artist", "discover-album", "search", "wishlist", "free", "free-album"].includes(route.page);
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
@@ -109,7 +109,7 @@ function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProp
     return <HomePage albums={albums} songs={songs} player={player} />;
   }
   if (route.page === "discover") {
-    return <DiscoverPage albums={albums} player={player} say={say} onAdded={onAdded} />;
+    return <DiscoverPage />;
   }
   if (route.page === "discover-artist") {
     return <DiscoverArtistPage id={route.id} albums={albums} player={player} say={say} onAdded={onAdded} />;
@@ -125,7 +125,18 @@ function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProp
       <FreeAlbumPage key={site + id} site={site} id={id} albums={albums} player={player} say={say} onChanged={onEdited} />
     );
   }
-  if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
+  if (route.page === "search") {
+    return (
+      <UnifiedSearchPage
+        query={route.query}
+        albums={albums}
+        player={player}
+        say={say}
+        onAdded={onAdded}
+        libraryMatches={searchLibrary(albums, route.query)}
+      />
+    );
+  }
   if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;
   if (route.page === "favourites") return <FavouritesPage songs={songs} player={player} />;
   if (route.page === "playlist") return <PlaylistPage key={route.id} id={route.id} songs={songs} player={player} />;
@@ -185,8 +196,8 @@ function SearchBox({ route }: { route: Route }) {
       <input
         type="search"
         className="search"
-        placeholder="Search your library…"
-        aria-label="Search your music"
+        placeholder="What do you want to play?"
+        aria-label="Search library and discover music"
         value={text}
         onChange={(event) => change(event.target.value)}
       />

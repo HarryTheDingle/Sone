@@ -1,0 +1,153 @@
+import type {
+  CatalogAlbum,
+  CatalogAlbumDetail,
+  CatalogArtist,
+  CatalogArtistDetail,
+  CatalogTrack,
+  DiscoverSearchResult,
+} from "../shared/types";
+
+export interface DeezerEnv {
+  /** Overridden in tests if needed. */
+  DEEZER_API_URL?: string;
+}
+
+interface DzArtist {
+  id: number;
+  name: string;
+  nb_fan?: number;
+  picture_medium?: string;
+  picture_big?: string;
+}
+
+interface DzAlbum {
+  id: number;
+  title: string;
+  cover_medium?: string;
+  cover_big?: string;
+  release_date?: string;
+  record_type?: string;
+  artist?: { id: number; name: string };
+}
+
+interface DzTrack {
+  id: number;
+  title: string;
+  duration?: number;
+  track_position?: number;
+  disk_number?: number;
+}
+
+async function fetchDeezer<T>(env: DeezerEnv, path: string, params: Record<string, string> = {}): Promise<T> {
+  const base = env.DEEZER_API_URL ?? "https://api.deezer.com";
+  const url = new URL(path, base);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Deezer HTTP ${response.status}`);
+  const data = (await response.json()) as T & { error?: { message?: string } };
+  if (data && typeof data === "object" && "error" in data && data.error) {
+    throw new Error(data.error.message ?? "Deezer API error");
+  }
+  return data;
+}
+
+function parseYear(date?: string): number | null {
+  const m = date?.match(/^(\d{4})/);
+  return m ? Number(m[1]) : null;
+}
+
+function formatRecordType(raw?: string): string | null {
+  if (!raw) return null;
+  if (raw === "ep") return "EP";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+function toCatalogArtist(a: DzArtist): CatalogArtist {
+  return {
+    id: `dz-${a.id}`,
+    name: a.name,
+    disambiguation: null,
+    country: null,
+    tags: [],
+  };
+}
+
+function toCatalogAlbum(a: DzAlbum, fallbackArtist?: { id: string; name: string }): CatalogAlbum {
+  return {
+    id: `dz-${a.id}`,
+    title: a.title,
+    artist: a.artist?.name ?? fallbackArtist?.name ?? null,
+    artistId: a.artist ? `dz-${a.artist.id}` : fallbackArtist?.id ?? null,
+    year: parseYear(a.release_date),
+    type: formatRecordType(a.record_type),
+    artUrl: a.cover_big ?? a.cover_medium ?? "",
+  };
+}
+
+export function isDeezerId(id: string): boolean {
+  return /^dz-\d+$/.test(id);
+}
+
+export async function searchDeezerCatalog(
+  env: DeezerEnv,
+  query: string,
+  type: "all" | "album" | "artist" = "all",
+): Promise<DiscoverSearchResult> {
+  const trimmed = query.trim();
+  if (!trimmed) return { query: trimmed, albums: [], artists: [] };
+
+  const [albumsRes, artistsRes] = await Promise.all([
+    type === "artist"
+      ? Promise.resolve({ data: [] as DzAlbum[] })
+      : fetchDeezer<{ data?: DzAlbum[] }>(env, "/search/album", { q: trimmed, limit: "20" }),
+    type === "album"
+      ? Promise.resolve({ data: [] as DzArtist[] })
+      : fetchDeezer<{ data?: DzArtist[] }>(env, "/search/artist", { q: trimmed, limit: "10" }),
+  ]);
+
+  return {
+    query: trimmed,
+    albums: (albumsRes.data ?? []).map((a) => toCatalogAlbum(a)),
+    artists: (artistsRes.data ?? []).map(toCatalogArtist),
+  };
+}
+
+export async function getDeezerArtistDetail(env: DeezerEnv, prefixedId: string): Promise<CatalogArtistDetail> {
+  const id = prefixedId.replace(/^dz-/, "");
+  const [artist, albumsRes] = await Promise.all([
+    fetchDeezer<DzArtist>(env, `/artist/${id}`),
+    fetchDeezer<{ data?: DzAlbum[] }>(env, `/artist/${id}/albums`, { limit: "50" }),
+  ]);
+
+  const catalogArtist = toCatalogArtist(artist);
+  const seen = new Set<string>();
+  const albums = (albumsRes.data ?? [])
+    .filter((a) => {
+      const k = a.title.trim().toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .map((a) => toCatalogAlbum(a, { id: catalogArtist.id, name: catalogArtist.name }))
+    .sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.title.localeCompare(b.title));
+
+  return { artist: catalogArtist, albums };
+}
+
+export async function getDeezerAlbumDetail(env: DeezerEnv, prefixedId: string): Promise<CatalogAlbumDetail> {
+  const id = prefixedId.replace(/^dz-/, "");
+  const data = await fetchDeezer<DzAlbum & { tracks?: { data?: DzTrack[] } }>(env, `/album/${id}`);
+  const album = toCatalogAlbum(data);
+  const tracks: CatalogTrack[] = (data.tracks?.data ?? []).map((t, idx) => ({
+    id: `dz-${t.id}`,
+    number: t.track_position ?? idx + 1,
+    disc: t.disk_number ?? 1,
+    title: t.title,
+    durationMs: typeof t.duration === "number" ? t.duration * 1000 : null,
+  }));
+  return { album, tracks };
+}

@@ -64,7 +64,7 @@ export function StatsPage({ songs, player }: { songs: SongsById; player: Player 
           <h2>Albums</h2>
           <ol className="shelf">
             {top.albums.slice(0, 6).map(({ item: album, plays: n }) => (
-              <li key={album.id}>
+              <li key={album.id} className="card">
                 <a href={albumLink(album.id)}>
                   <Sleeve album={album} />
                   <strong>{album.title}</strong>

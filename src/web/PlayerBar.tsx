@@ -23,7 +23,7 @@ export function PlayerBar({ player }: { player: Player }) {
   return (
     <section className="player" aria-label="Player">
       <div className="player-left">
-        <a className="player-track" href={album.id.startsWith("easynews-") ? "#albums" : albumLink(album.id)}>
+        <a className="player-track" href={albumLink(album.id)}>
           <Sleeve key={album.id} album={album} />
           <span className="player-names">
             <strong>{track.title}</strong>

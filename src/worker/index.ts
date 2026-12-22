@@ -13,6 +13,13 @@ import type {
 import { lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
 import { authenticate, type AuthEnv } from "./auth";
 import {
+  getDeezerAlbumDetail,
+  getDeezerArtistDetail,
+  isDeezerId,
+  searchDeezerCatalog,
+  type DeezerEnv,
+} from "./deezer";
+import {
   isEasynewsConfigured,
   resolveEasynewsDirectUrl,
   searchEasynews,
@@ -41,7 +48,7 @@ import {
 export { ListenerStore } from "./listener-store";
 export { LibraryStore } from "./store";
 
-export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv, FreeEnv {
+export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv, FreeEnv, DeezerEnv {
   ASSETS: Pick<Fetcher, "fetch">;
 }
 
@@ -83,15 +90,17 @@ export default {
         const q = url.searchParams.get("q") ?? "";
         const rawType = url.searchParams.get("type") ?? "all";
         const type = rawType === "album" || rawType === "artist" ? rawType : "all";
-        return json(await searchCatalog(env, q, type));
+        return json(await discoverSearch(env, q, type));
       }
       const artistMatch = url.pathname.match(DISCOVER_ARTIST_ROUTE);
       if (artistMatch) {
-        return json(await getArtistDetail(env, decodeURIComponent(artistMatch[1]!)));
+        const id = decodeURIComponent(artistMatch[1]!);
+        return json(isDeezerId(id) ? await getDeezerArtistDetail(env, id) : await getArtistDetail(env, id));
       }
       const albumMatch = url.pathname.match(DISCOVER_ALBUM_ROUTE);
       if (albumMatch) {
-        return json(await getAlbumDetail(env, decodeURIComponent(albumMatch[1]!)));
+        const id = decodeURIComponent(albumMatch[1]!);
+        return json(isDeezerId(id) ? await getDeezerAlbumDetail(env, id) : await getAlbumDetail(env, id));
       }
       if (url.pathname === "/api/free") return json(await searchFree(env, url.searchParams.get("q") ?? ""));
       const free = url.pathname.match(FREE_ALBUM_ROUTE);
@@ -276,6 +285,20 @@ async function library(env: Env, fresh: boolean): Promise<Library> {
     return saved ? applyDetails(album, saved) : album;
   });
   return { albums: sortAlbums(collateAlbums(rawAlbums)) };
+}
+
+async function discoverSearch(
+  env: Env,
+  query: string,
+  type: "all" | "album" | "artist",
+) {
+  try {
+    const dz = await searchDeezerCatalog(env, query, type);
+    if (dz.albums.length > 0 || dz.artists.length > 0) return dz;
+  } catch (error) {
+    console.warn("Deezer catalog search failed, falling back to MusicBrainz", error);
+  }
+  return await searchCatalog(env, query, type);
 }
 
 async function searchReleases(env: Env, query: string, cachedOnly: boolean): Promise<ReleaseSearchResult> {

@@ -49,7 +49,7 @@ export function PlaylistsPage({ songs }: { songs: SongsById }) {
       <ul className="artists">
         <li>
           <a href="#favourites">
-            <strong>Favourites</strong>
+            <strong>Liked Songs</strong>
             <span>{count(pick(songs, personal.favourites).length)}</span>
           </a>
         </li>
@@ -74,10 +74,10 @@ export function FavouritesPage({ songs, player }: Props) {
   return (
     <>
       <a className="back" href="#playlists">Playlists</a>
-      <h1>Favourites</h1>
+      <h1>Liked Songs</h1>
       {favourites.length === 0 && <p className="notice">Tap the heart beside a song to keep it here.</p>}
       <div className="album-actions">
-        <PlayButtons songs={favourites} source="#favourites" label="Play favourites" player={player} />
+        <PlayButtons songs={favourites} source="#favourites" label="Play liked songs" player={player} />
       </div>
       <SongList songs={favourites} source="#favourites" player={player} />
     </>
