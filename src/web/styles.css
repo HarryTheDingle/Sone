@@ -171,7 +171,7 @@ button.song:hover:not(:disabled) { background: var(--lift); }
 .discover-note { font-style: normal; font-weight: 400; color: var(--mist); }
 .discover-meta { color: var(--mist); margin-top: 0.6rem; }
 
-.discover-card-btn { display: block; width: 100%; text-align: left; }
+.discover-card-btn { display: block; width: 100%; padding: 0; text-align: left; }
 .discover-card-btn:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
 
 .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 99px; background: var(--lift); color: var(--chalk); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; }
@@ -202,3 +202,11 @@ button.song:hover:not(:disabled) { background: var(--lift); }
 .release-files li { display: flex; justify-content: space-between; gap: 1rem; }
 .release-files li span:first-child { overflow-wrap: anywhere; }
 .release-files li span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.discover-links { display: flex; gap: 1.5rem; margin-top: 1rem; }
+.discover-links a { color: var(--mist); padding-block: 0.6rem; text-decoration: underline; text-underline-offset: 0.25em; }
+.discover-links a:hover { color: var(--chalk); }
+.discover-card { position: relative; }
+.card-action { position: absolute; top: 0.5rem; right: 0.5rem; background: var(--deep); }
+.card-action.favourite[aria-pressed="true"] { color: var(--lamp); }
+a.secondary { text-decoration: none; }

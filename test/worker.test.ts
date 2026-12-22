@@ -2,17 +2,22 @@ import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { AlbumDetails } from "../src/shared/details";
+import type { Album } from "../src/shared/types";
 import { authenticate } from "../src/worker/auth";
 import worker, { ListenerStore, type Env } from "../src/worker/index";
 
 const SITE = "https://music.example.com";
 const access = { ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com", ACCESS_AUD: "aud-1" };
 const saved = new Map<string, AlbumDetails>();
+const free = new Map<string, Album>();
 const library = {
   all: async () => Object.fromEntries(saved),
   get: async (id: string) => saved.get(id) ?? null,
   save: async (id: string, details: AlbumDetails) => void saved.set(id, details),
   remove: async (id: string) => void saved.delete(id),
+  freeAlbums: async () => [...free.values()],
+  addFreeAlbum: async (album: Album) => void free.set(album.id, album),
+  removeFreeAlbum: async (id: string) => void free.delete(id),
 };
 /** Runs the real store on Node's SQLite, one per person as in production. */
 const listeners = new Map<string, ListenerStore>();
@@ -39,6 +44,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   saved.clear();
   listeners.clear();
+  free.clear();
 });
 
 function torbox(reply: (url: URL) => unknown) {
@@ -197,6 +203,25 @@ describe("discover & search", () => {
       artUrl: "https://coverartarchive.org/release-group/11111111-1111-1111-1111-111111111111/front-250",
     });
     expect(body.artists[0]!.name).toBe("Portishead");
+  });
+
+  it("loads every page of a discography, trying again when MusicBrainz is busy", async () => {
+    const id = "22222222-2222-2222-2222-222222222222";
+    const group = (n: number) => ({ id: `g${n}`, title: `Album ${n}`, "primary-type": "Album", "secondary-types": n === 0 ? ["Live"] : [] });
+    let busy = true;
+    vi.stubGlobal("setTimeout", (run: () => void) => queueMicrotask(run));
+    vi.stubGlobal("fetch", async (url: URL) => {
+      if (url.pathname.endsWith(id)) return Response.json({ id, name: "Portishead" });
+      if (busy) {
+        busy = false;
+        return new Response("", { status: 503 });
+      }
+      const offset = Number(url.searchParams.get("offset"));
+      return Response.json({ "release-groups": Array.from({ length: offset ? 3 : 100 }, (_, i) => group(offset + i)) });
+    });
+    const { albums } = (await (await get(`/api/discover/artists/${id}`)).json()) as { albums: { id: string; artist: string; type: string }[] };
+    expect(albums).toHaveLength(103);
+    expect(albums.find((a) => a.id === "g0")).toMatchObject({ artist: "Portishead", type: "Live" });
   });
 
   it("rejects invalid artist UUIDs on discover/artists", async () => {
@@ -389,7 +414,7 @@ describe("personal music", () => {
   it("keeps each person's music apart, whatever the case of their email", async () => {
     await call("PUT", "/favourites/torrents-1-0");
     await call("POST", "/playlists", { name: "Mine", trackIds: [] });
-    expect((await call("GET", "", undefined, "dad@example.com")).body).toEqual({ favourites: [], playlists: [] });
+    expect((await call("GET", "", undefined, "dad@example.com")).body).toEqual({ favourites: [], playlists: [], wishlist: [] });
     expect((await call("GET", "", undefined, "Me@Example.com")).body.favourites).toEqual(["torrents-1-0"]);
   });
 
@@ -441,5 +466,91 @@ describe("personal music", () => {
     expect((await call("POST", "/playlists", { name: "", trackIds: [] })).status).toBe(400);
     expect((await call("PUT", "/plays/nope", { trackId: "torrents-1-0", seconds: 5 })).status).toBe(400);
     expect((await call("GET", "/nothing")).status).toBe(404);
+  });
+});
+
+describe("free music", () => {
+  const call = (path: string, method = "GET", env = local) =>
+    worker.fetch(new Request(`http://localhost/api/${path}`, { method, headers: { Origin: "http://localhost" } }), env);
+  const show = {
+    metadata: { title: "Band Live", creator: "Band", date: "1977-05-08", venue: "Barton Hall", collection: ["Band", "etree"] },
+    files: [
+      { name: "bd77-05-08d2t10.mp3", format: "VBR MP3", title: "Last", track: "10" },
+      { name: "band d1t01.flac", format: "Flac", title: "Opener", track: "01" },
+      { name: "band d1t01.mp3", format: "VBR MP3", title: "Opener", track: "01" },
+      { name: "bd1977-05-08t03.mp3", format: "VBR MP3", title: "No disc", track: "03" },
+      { name: "bd77-05-08 Disc 3 - 04.mp3", format: "VBR MP3", title: "Spelled out", track: "04" },
+    ],
+  };
+
+  it("searches the live music archive with nothing but plain words", async () => {
+    const calls = torbox(() => ({ response: { docs: [{ identifier: "band1977.sbd", creator: ["Band", "Guest"], date: "1977-05-08T00:00:00Z", venue: "Barton Hall", coverage: "Ithaca, NY" }] } }));
+    const result = await (await call(`free?q=${encodeURIComponent('Band) OR mediatype:"movies"')}`)).json();
+    expect(result).toMatchObject({
+      albums: [{ site: "archive", id: "band1977.sbd", title: "Barton Hall, 1977-05-08", artist: "Band", year: 1977, detail: "Ithaca, NY" }],
+      sites: { archive: "ok", jamendo: "unconfigured" },
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.searchParams.get("q")).toBe(
+      ["collection:etree", "mediatype:etree", ...["band", "or", "mediatype", "movies"].map((w) => `(title:${w} OR creator:${w} OR coverage:${w})`)].join(" AND "),
+    );
+  });
+
+  it("adds a show to the library, and its songs can be favourites", async () => {
+    vi.stubGlobal("fetch", async (url: URL) => Response.json(url.host === "archive.org" ? show : { success: true, data: [] }));
+    expect((await call("free/archive/band1977.sbd", "PUT")).status).toBe(200);
+    const { albums } = (await (await call("library")).json()) as { albums: Album[] };
+    expect(albums).toMatchObject([
+      {
+        id: "archive-band1977.sbd",
+        download: null,
+        tracks: [
+          { id: "archive-band1977.sbd-0", title: "Opener", disc: 1, number: 1, url: "https://archive.org/download/band1977.sbd/band%20d1t01.mp3" },
+          { title: "Spelled out", disc: 3, number: 4 },
+          { title: "Last", disc: 2, number: 10 },
+          { title: "No disc", disc: 1, number: 3 },
+        ],
+      },
+    ]);
+    expect((await call("me/favourites/archive-band1977.sbd-0", "PUT")).status).toBe(204);
+    await call("free/archive/band1977.sbd", "DELETE");
+    expect(await (await call("library")).json()).toEqual({ albums: [] });
+  });
+
+  it("refuses anything outside the live music collection", async () => {
+    torbox(() => ({ ...show, metadata: { ...show.metadata, collection: ["opensource_audio"] } }));
+    expect((await call("free/archive/something", "PUT")).status).toBe(400);
+    expect(free.size).toBe(0);
+  });
+
+  it("merges Jamendo results, and carries on when one site fails", async () => {
+    const env = { ...local, JAMENDO_CLIENT_ID: "id" };
+    const album = { id: "5", name: "Open", artist_name: "Free Band", releasedate: "2012-01-01", image: "https://img/5" };
+    vi.stubGlobal("fetch", async (url: URL) =>
+      url.host === "archive.org" ? new Response("", { status: 500 }) : Response.json({ headers: { status: "success" }, results: [{ ...album, tracks: [{ id: "9", name: "One", position: "1", audio: "https://audio/9" }] }] }),
+    );
+    expect(await (await call("free?q=open", "GET", env)).json()).toMatchObject({
+      albums: [{ site: "jamendo", id: "5", title: "Open", artist: "Free Band", year: 2012 }],
+      sites: { archive: "error", jamendo: "ok" },
+    });
+    expect(await (await call("free/jamendo/5", "GET", env)).json()).toMatchObject({
+      id: "jamendo-5",
+      tracks: [{ id: "jamendo-5-0", title: "One", url: "https://audio/9" }],
+    });
+    torbox(() => ({ headers: { status: "failed", code: 5 }, results: [] }));
+    expect((await call("free/jamendo/5", "GET", env)).status).toBe(502);
+  });
+
+  it("keeps a wishlist", async () => {
+    const id = "11111111-1111-1111-1111-111111111111";
+    const wish = (method: string, body?: unknown) =>
+      worker.fetch(new Request(`http://localhost/api/me/wishlist/${id}`, { method, headers: { Origin: "http://localhost" }, body: body && JSON.stringify(body) } as RequestInit), local);
+    await wish("PUT", { title: "Dummy", artist: "Portishead", artistId: "x", year: 1994, type: "Album", artUrl: "https://evil.example" });
+    const mine = async () => ((await (await call("me")).json()) as { wishlist: unknown[] }).wishlist;
+    expect(await mine()).toEqual([
+      { id, title: "Dummy", artist: "Portishead", artistId: null, year: 1994, type: "Album", artUrl: `https://coverartarchive.org/release-group/${id}/front-250` },
+    ]);
+    await wish("DELETE");
+    expect(await mine()).toEqual([]);
   });
 });

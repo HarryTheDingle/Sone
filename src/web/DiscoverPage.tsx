@@ -11,10 +11,12 @@ import type {
 } from "../shared/types";
 import { LibraryTabs } from "./Shelf";
 import { Sleeve } from "./Sleeve";
+import { PlayAlbumButton } from "./FreePage";
 import { messageFrom, request } from "./useLibrary";
 import type { Player } from "./usePlayer";
 import type { Song } from "./useQueue";
 import { albumLink, discoverArtistLink } from "./useRoute";
+import { WishButton } from "./WishlistPage";
 
 interface DiscoverProps {
   albums: Album[];
@@ -59,6 +61,10 @@ export function DiscoverPage({ albums, player, say, onAdded }: DiscoverProps) {
   return (
     <div className="discover">
       <LibraryTabs page="discover" />
+      <nav className="discover-links" aria-label="Discover">
+        <a href="#free">Free music</a>
+        <a href="#wishlist">Your wishlist</a>
+      </nav>
       <form className="discover-form" onSubmit={submit}>
         <input
           type="search"
@@ -109,7 +115,7 @@ export function DiscoverPage({ albums, player, say, onAdded }: DiscoverProps) {
           {catalog.albums.length > 0 && (
             <section>
               <h2>Albums</h2>
-              <CatalogAlbumGrid albums={catalog.albums} owned={owned} onFindReleases={findForAlbum} />
+              <CatalogAlbumGrid albums={catalog.albums} owned={owned} player={player} onFindReleases={findForAlbum} />
             </section>
           )}
         </div>
@@ -193,7 +199,14 @@ export function DiscoverArtistPage({
             </button>
           </div>
           {detail.albums.length > 0 ? (
-            <CatalogAlbumGrid albums={detail.albums} owned={owned} onFindReleases={findForAlbum} />
+            <div className="results">
+              {byType(detail.albums).map(([type, list]) => (
+                <section key={type}>
+                  <h2>{type}</h2>
+                  <CatalogAlbumGrid albums={list} owned={owned} player={player} onFindReleases={findForAlbum} />
+                </section>
+              ))}
+            </div>
           ) : (
             <p className="notice">No releases found for this artist on MusicBrainz.</p>
           )}
@@ -206,19 +219,34 @@ export function DiscoverArtistPage({
   );
 }
 
+/** The order to show a discography in. Anything else comes last. */
+const TYPES = { Album: "Albums", EP: "EPs", Single: "Singles", Live: "Live", Compilation: "Compilations" } as const;
+
+function byType(albums: CatalogAlbum[]): [string, CatalogAlbum[]][] {
+  const isKnown = (type: string | null) => type !== null && type in TYPES;
+  const groups = Object.entries(TYPES).map(([type, heading]): [string, CatalogAlbum[]] => [
+    heading,
+    albums.filter((album) => album.type === type),
+  ]);
+  groups.push(["Other", albums.filter((album) => !isKnown(album.type))]);
+  return groups.filter(([, list]) => list.length > 0);
+}
+
 function CatalogAlbumGrid({
   albums,
   owned,
+  player,
   onFindReleases,
 }: {
   albums: CatalogAlbum[];
-  owned: Map<string, Album>;
+  owned: OwnedAlbums;
+  player: Player;
   onFindReleases(album: CatalogAlbum): void;
 }) {
   return (
     <ul className="shelf">
       {albums.map((album) => {
-        const existing = owned.get(albumKey(album.artist, album.title));
+        const existing = ownedAlbum(owned, album);
         const subtitle = [album.artist, album.year ? String(album.year) : null, album.type].filter(Boolean).join(" · ");
         return (
           <li key={album.id} className="discover-card">
@@ -236,6 +264,7 @@ function CatalogAlbumGrid({
                 <span>{subtitle}</span>
               </button>
             )}
+            {existing ? <PlayAlbumButton album={existing} player={player} /> : <WishButton album={album} />}
           </li>
         );
       })}
@@ -465,7 +494,13 @@ function ReleasePanel({
   );
 }
 
-function ownedLookup(albums: Album[]): Map<string, Album> {
+export type OwnedAlbums = Map<string, Album>;
+
+export function ownedAlbum(owned: OwnedAlbums, { artist, title }: CatalogAlbum): Album | undefined {
+  return owned.get(albumKey(artist, title));
+}
+
+export function ownedLookup(albums: Album[]): OwnedAlbums {
   const map = new Map<string, Album>();
   for (const album of albums) {
     map.set(albumKey(album.artist, album.title), album);

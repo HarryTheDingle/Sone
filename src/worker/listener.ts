@@ -1,13 +1,15 @@
 import type { Playlist } from "../shared/personal";
+import type { CatalogAlbum } from "../shared/types";
 import { BadRequest, readBody, text } from "./input";
 import type { ListenerStore } from "./listener-store";
+import { coverUrl } from "./musicbrainz";
 
 export interface ListenerEnv {
   LISTENERS: DurableObjectNamespace<ListenerStore>;
 }
 
-const ROUTE = /^\/api\/me(?:\/(favourites|playlists|plays|stats)(?:\/([\w-]+)(\/tracks)?)?)?$/;
-const TRACK_ID = /^(torrents|webdl)-\d+-\d+$/;
+const ROUTE = /^\/api\/me(?:\/(favourites|playlists|plays|stats|wishlist)(?:\/([\w.-]+)(\/tracks)?)?)?$/;
+const TRACK_ID = /^(?:(?:torrents|webdl|usenet)-\d+|(?:archive|jamendo)-[\w.-]{1,150})-\d+$/;
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 const MAX_SONGS = 5000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,6 +31,14 @@ export async function listener(request: Request, url: URL, env: ListenerEnv, ema
     case "PUT favourites/id":
     case "DELETE favourites/id":
       await store.setFavourite(trackId(id), request.method === "PUT");
+      return null;
+    case "PUT wishlist/id": {
+      const album = readWish(id, await readBody(request));
+      await store.addWish(album);
+      return album;
+    }
+    case "DELETE wishlist/id":
+      await store.removeWish(id);
       return null;
     case "POST playlists": {
       const playlist = readPlaylist(crypto.randomUUID(), await readBody(request));
@@ -67,6 +77,20 @@ function readPlaylist(id: string, input: Record<string, unknown>): Playlist {
     throw new BadRequest(`A playlist can have up to ${MAX_SONGS} songs.`);
   }
   return { id, name: text(input.name, "playlist name"), trackIds: [...new Set(input.trackIds.map(trackId))] };
+}
+
+function readWish(id: string, input: Record<string, unknown>): CatalogAlbum {
+  const { artistId, year } = input;
+  if (!UUID.test(id)) throw new BadRequest("Unexpected request.");
+  return {
+    id,
+    title: text(input.title, "title"),
+    artist: input.artist ? text(input.artist, "artist") : null,
+    artistId: typeof artistId === "string" && UUID.test(artistId) ? artistId : null,
+    year: Number.isInteger(year) ? (year as number) : null,
+    type: input.type ? text(input.type, "type") : null,
+    artUrl: coverUrl(id),
+  };
 }
 
 function trackId(value: unknown): string {
