@@ -11,7 +11,7 @@ const INKS = [
 ] as const;
 
 /** The album's own cover, or a printed sleeve drawn from its name when it has none. */
-export function Sleeve({ album }: { album: Album }) {
+export function Sleeve({ album }: { album: Pick<Album, "title" | "artist" | "artUrls"> }) {
   const [failed, setFailed] = useState<string[]>([]);
   const art = album.artUrls.find((url) => !failed.includes(url));
   if (art) {

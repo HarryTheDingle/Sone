@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 export type Route =
   | { page: "albums" }
-  | { page: "artists" | "playlists" | "favourites" | "stats" | "queue" }
+  | { page: "artists" | "playlists" | "favourites" | "stats" | "queue" | "discover" }
+  | { page: "discover-artist"; id: string }
   | { page: "playlist"; id: string }
   | { page: "album"; id: string }
   | { page: "artist"; name: string }
@@ -12,6 +13,7 @@ export const albumLink = (id: string) => `#album/${encodeURIComponent(id)}`;
 export const artistLink = (name: string) => `#artist/${encodeURIComponent(name)}`;
 export const playlistLink = (id: string) => `#playlist/${id}`;
 export const searchLink = (query: string) => `#search/${encodeURIComponent(query)}`;
+export const discoverArtistLink = (id: string) => `#discover/artist/${encodeURIComponent(id)}`;
 
 export function useRoute(): Route {
   const [route, setRoute] = useState(read);
@@ -42,9 +44,19 @@ function read(): Route {
     case "queue":
       return { page };
   }
-  if (page === "playlist" && value) return { page, id: value };
-  if (page === "album" && value) return { page, id: value };
-  if (page === "artist" && value) return { page, name: value };
-  if (page === "search" && value) return { page, query: value };
+  if (page === "discover") {
+    if (rest[0] === "artist" && rest[1]) {
+      try {
+        return { page: "discover-artist", id: decodeURIComponent(rest.slice(1).join("/")) };
+      } catch {
+        return { page: "discover" };
+      }
+    }
+    return { page: "discover" };
+  }
+  if (page === "playlist" && value) return { page: "playlist", id: value };
+  if (page === "album" && value) return { page: "album", id: value };
+  if (page === "artist" && value) return { page: "artist", name: value };
+  if (page === "search" && value) return { page: "search", query: value };
   return { page: "albums" };
 }

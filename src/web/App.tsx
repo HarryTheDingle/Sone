@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
+import { DiscoverArtistPage, DiscoverPage } from "./DiscoverPage";
 import { PlayerBar } from "./PlayerBar";
 import { artistsOf } from "./search";
 import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
@@ -25,6 +26,7 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
+  const isDiscover = route.page === "discover" || route.page === "discover-artist";
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
@@ -43,15 +45,23 @@ export function App() {
               <button className="text" onClick={() => reload(true)}>Try again</button>
             </div>
           )}
-          {!albums && !error && <p className="notice">Loading your music…</p>}
-          {albums?.length === 0 && (
+          {!albums && !error && !isDiscover && <p className="notice">Loading your music…</p>}
+          {albums?.length === 0 && !isDiscover && (
             <div className="notice">
               <h1>No music here yet</h1>
-              <p>Save an album to TorBox, then choose “Check for new music”.</p>
+              <p>Save an album to TorBox, or head to <a className="text" href="#discover">Discover</a> to find music.</p>
             </div>
           )}
-          {albums && albums.length > 0 && (
-            <Page route={route} albums={albums} songs={songs} player={player} onEdited={() => reload(false)} />
+          {(isDiscover || (albums && albums.length > 0)) && (
+            <Page
+              route={route}
+              albums={albums ?? []}
+              songs={songs}
+              player={player}
+              say={say}
+              onEdited={() => reload(false)}
+              onAdded={() => reload(true)}
+            />
           )}
         </main>
         <p className="message" role="status">{message}</p>
@@ -67,11 +77,19 @@ interface PageProps {
   albums: Album[];
   songs: SongsById;
   player: Player;
+  say(message: string): void;
   onEdited(): Promise<void>;
+  onAdded(): Promise<void>;
 }
 
-function Page({ route, albums, songs, player, onEdited }: PageProps) {
+function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProps) {
   const playingId = player.album?.id;
+  if (route.page === "discover") {
+    return <DiscoverPage albums={albums} player={player} say={say} onAdded={onAdded} />;
+  }
+  if (route.page === "discover-artist") {
+    return <DiscoverArtistPage id={route.id} albums={albums} player={player} say={say} onAdded={onAdded} />;
+  }
   if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
   if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;
   if (route.page === "favourites") return <FavouritesPage songs={songs} player={player} />;

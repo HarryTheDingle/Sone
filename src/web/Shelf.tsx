@@ -26,6 +26,7 @@ const TABS = [
   { page: "artists", href: "#artists", label: "Artists" },
   { page: "playlists", href: "#playlists", label: "Playlists" },
   { page: "stats", href: "#stats", label: "Stats" },
+  { page: "discover", href: "#discover", label: "Discover" },
 ] as const;
 
 export function LibraryTabs({ page }: { page: (typeof TABS)[number]["page"] }) {
