@@ -1,3 +1,5 @@
+import type { CatalogAlbum } from "./types";
+
 export interface Playlist {
   id: string;
   name: string;
@@ -9,6 +11,8 @@ export interface Playlist {
 export interface Personal {
   favourites: string[];
   playlists: Playlist[];
+  /** Albums they'd like to have. */
+  wishlist: CatalogAlbum[];
 }
 
 export interface Stats {

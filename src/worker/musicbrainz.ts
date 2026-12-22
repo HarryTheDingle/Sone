@@ -27,6 +27,7 @@ interface ReleaseGroup {
   id: string;
   title: string;
   "primary-type"?: string | null;
+  "secondary-types"?: string[];
   "first-release-date"?: string | null;
   "artist-credit"?: ArtistCredit[];
 }
@@ -37,7 +38,6 @@ interface Artist {
   disambiguation?: string | null;
   country?: string | null;
   tags?: Tag[];
-  "release-groups"?: ReleaseGroup[];
 }
 
 /** MusicBrainz is unreachable or asked us to slow down. Worth trying again later. */
@@ -97,6 +97,14 @@ export async function findAlbum(env: MusicBrainzEnv, artist: string, title: stri
   };
 }
 
+const PAGE_SIZE = 100;
+const MAX_ALBUMS = 500;
+/** MusicBrainz often turns requests away for a moment when it's busy. */
+const TRIES = 3;
+const RETRY_DELAY = 1100;
+
+export const coverUrl = (releaseGroup: string) => `https://coverartarchive.org/release-group/${releaseGroup}/front-250`;
+
 async function fetchMB<T>(env: MusicBrainzEnv, path: string, params: Record<string, string>): Promise<T> {
   const url = new URL(`/ws/2/${path}`, env.MUSICBRAINZ_URL ?? "https://musicbrainz.org");
   url.searchParams.set("fmt", "json");
@@ -104,10 +112,14 @@ async function fetchMB<T>(env: MusicBrainzEnv, path: string, params: Record<stri
 
   let response: Response;
   try {
-    response = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
-    });
+    for (let attempt = 1; ; attempt++) {
+      response = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status !== 503 || attempt === TRIES) break;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY));
+    }
   } catch {
     throw new MusicBrainzError(502, "MusicBrainz isn't responding right now.");
   }
@@ -147,8 +159,8 @@ function toCatalogAlbum(rg: ReleaseGroup, fallbackArtist?: { id: string; name: s
     artist: artistName,
     artistId,
     year: parseYear(rg["first-release-date"]),
-    type: rg["primary-type"] ?? null,
-    artUrl: `https://coverartarchive.org/release-group/${rg.id}/front-250`,
+    type: rg["secondary-types"]?.[0] ?? rg["primary-type"] ?? null,
+    artUrl: coverUrl(rg.id),
   };
 }
 
@@ -176,13 +188,33 @@ export async function searchCatalog(
   };
 }
 
+/** Everything the artist has officially released. MusicBrainz sends up to 100 at a time. */
+async function discography(env: MusicBrainzEnv, artist: string): Promise<ReleaseGroup[]> {
+  const groups: ReleaseGroup[] = [];
+  while (groups.length < MAX_ALBUMS) {
+    const page = await fetchMB<{ "release-groups"?: ReleaseGroup[] }>(env, "release-group", {
+      artist,
+      "release-group-status": "website-default",
+      limit: String(PAGE_SIZE),
+      offset: String(groups.length),
+    });
+    const found = page["release-groups"] ?? [];
+    groups.push(...found);
+    if (found.length < PAGE_SIZE) break;
+  }
+  return groups;
+}
+
 export async function getArtistDetail(env: MusicBrainzEnv, artistId: string): Promise<CatalogArtistDetail> {
   if (!UUID_RE.test(artistId)) {
     throw new MusicBrainzError(400, "Invalid MusicBrainz artist ID.");
   }
-  const data = await fetchMB<Artist>(env, `artist/${artistId}`, { inc: "release-groups+tags" });
+  const [data, groups] = await Promise.all([
+    fetchMB<Artist>(env, `artist/${artistId}`, { inc: "tags" }),
+    discography(env, artistId),
+  ]);
   const artist = toCatalogArtist(data);
-  const albums = (data["release-groups"] ?? [])
+  const albums = groups
     .map((rg) => toCatalogAlbum(rg, { id: artist.id, name: artist.name }))
     .sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.title.localeCompare(b.title));
   return { artist, albums };

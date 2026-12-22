@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AlbumDetails } from "../shared/details";
-import type { SavedEasynewsTrack } from "../shared/types";
+import type { Album, SavedEasynewsTrack } from "../shared/types";
 
-/** The household's saved album details and saved Easynews tracks. */
+/** The household's saved album details, free albums, and saved Easynews tracks. */
 export class LibraryStore extends DurableObject {
   private readonly sql = this.ctx.storage.sql;
 
@@ -10,6 +10,7 @@ export class LibraryStore extends DurableObject {
     super(ctx, env as never);
     this.sql.exec("CREATE TABLE IF NOT EXISTS album_details (album_id TEXT PRIMARY KEY, details TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS easynews_tracks (track_id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS free_albums (album_id TEXT PRIMARY KEY, album TEXT NOT NULL)");
   }
 
   all(): Record<string, AlbumDetails> {
@@ -24,6 +25,21 @@ export class LibraryStore extends DurableObject {
 
   save(albumId: string, details: AlbumDetails): void {
     this.sql.exec("INSERT OR REPLACE INTO album_details VALUES (?, ?)", albumId, JSON.stringify(details));
+  }
+
+  /** Free music in the library. Only the details are kept, and the songs play from the site they're on. */
+  freeAlbums(): Album[] {
+    const rows = this.sql.exec<{ album: string }>("SELECT album FROM free_albums");
+    return [...rows].map((row) => JSON.parse(row.album) as Album);
+  }
+
+  addFreeAlbum(album: Album): void {
+    this.sql.exec("INSERT OR REPLACE INTO free_albums VALUES (?, ?)", album.id, JSON.stringify(album));
+  }
+
+  removeFreeAlbum(albumId: string): void {
+    this.sql.exec("DELETE FROM free_albums WHERE album_id = ?", albumId);
+    this.remove(albumId);
   }
 
   remove(albumId: string): void {

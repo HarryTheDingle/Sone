@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Personal, Playlist, Stats } from "../shared/personal";
+import type { CatalogAlbum } from "../shared/types";
 
 /** One person's favourites, playlists and plays. Each signed-in email address has its own instance. */
 export class ListenerStore extends DurableObject {
@@ -14,18 +15,32 @@ export class ListenerStore extends DurableObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS plays (id TEXT PRIMARY KEY, track_id TEXT NOT NULL, seconds INTEGER NOT NULL, played_at INTEGER NOT NULL)",
     );
+    this.sql.exec("CREATE TABLE IF NOT EXISTS wishlist (id TEXT PRIMARY KEY, album TEXT NOT NULL, added_at INTEGER NOT NULL)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS plays_by_time ON plays (played_at)");
   }
 
   personal(): Personal {
     const favourites = this.sql.exec<{ track_id: string }>("SELECT track_id FROM favourites ORDER BY added_at DESC, rowid DESC");
     const playlists = this.sql.exec<PlaylistRow>("SELECT id, name, track_ids FROM playlists ORDER BY created_at DESC, rowid DESC");
-    return { favourites: [...favourites].map((row) => row.track_id), playlists: [...playlists].map(toPlaylist) };
+    const wishlist = this.sql.exec<{ album: string }>("SELECT album FROM wishlist ORDER BY added_at DESC, rowid DESC");
+    return {
+      favourites: [...favourites].map((row) => row.track_id),
+      playlists: [...playlists].map(toPlaylist),
+      wishlist: [...wishlist].map((row) => JSON.parse(row.album) as CatalogAlbum),
+    };
   }
 
   setFavourite(trackId: string, favourite: boolean): void {
     if (favourite) this.sql.exec("INSERT OR IGNORE INTO favourites VALUES (?, ?)", trackId, Date.now());
     else this.sql.exec("DELETE FROM favourites WHERE track_id = ?", trackId);
+  }
+
+  addWish(album: CatalogAlbum): void {
+    this.sql.exec("INSERT OR IGNORE INTO wishlist VALUES (?, ?, ?)", album.id, JSON.stringify(album), Date.now());
+  }
+
+  removeWish(id: string): void {
+    this.sql.exec("DELETE FROM wishlist WHERE id = ?", id);
   }
 
   createPlaylist(playlist: Playlist): void {

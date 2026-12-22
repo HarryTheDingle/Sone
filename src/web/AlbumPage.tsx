@@ -54,7 +54,7 @@ export function AlbumPage({ album, player, onEdited }: Props) {
 
       <div className="album-actions">
         <PlayButtons songs={songs} source={source} label="Play" player={player} />
-        {!album.id.startsWith("easynews-") && <DownloadButton download={activeDownload} />}
+        {activeDownload && !album.id.startsWith("easynews-") && <DownloadButton download={activeDownload} />}
         <button className="text" onClick={() => setEditing(true)}>Edit details</button>
         {versions && (
           <div className="version-switcher" aria-label="Audio format version">
@@ -99,7 +99,7 @@ export function AlbumPage({ album, player, onEdited }: Props) {
   );
 }
 
-function DownloadButton({ download }: { download: Album["download"] }) {
+function DownloadButton({ download }: { download: NonNullable<Album["download"]> }) {
   const [state, setState] = useState<"idle" | "preparing" | "started" | "failed">("idle");
   const label = download.albums > 1 ? `Download (${download.albums} albums)` : "Download";
 

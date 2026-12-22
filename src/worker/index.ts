@@ -2,6 +2,8 @@ import { applyDetails, type AlbumDetails } from "../shared/details";
 import type {
   AddDownloadRequest,
   AddDownloadResult,
+  Album,
+  FreeSite,
   Library,
   ReleaseSearchResult,
   SavedEasynewsTrack,
@@ -19,6 +21,7 @@ import {
   validateEasynewsTarget,
   type EasynewsEnv,
 } from "./easynews";
+import { freeAlbum, FreeMusicError, searchFree, type FreeEnv } from "./free";
 import { BadRequest, readBody } from "./input";
 import { searchKnaben, type KnabenEnv } from "./knaben";
 import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./library";
@@ -38,13 +41,14 @@ import {
 export { ListenerStore } from "./listener-store";
 export { LibraryStore } from "./store";
 
-export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv {
+export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenEnv, EasynewsEnv, FreeEnv {
   ASSETS: Pick<Fetcher, "fetch">;
 }
 
 const SOURCES: Source[] = ["torrents", "webdl", "usenet"];
 const FILE_ROUTE = /^\/api\/files\/(torrents|webdl|usenet)\/(\d+)\/(\d+)$/;
 const DOWNLOAD_ROUTE = /^\/api\/downloads\/(torrents|webdl|usenet)\/(\d+)$/;
+const FREE_ALBUM_ROUTE = /^\/api\/free\/(archive|jamendo)\/([\w.-]+)$/;
 const DISCOVER_ARTIST_ROUTE = /^\/api\/discover\/artists\/([^/]+)$/;
 const DISCOVER_ALBUM_ROUTE = /^\/api\/discover\/albums\/([^/]+)$/;
 const EASYNEWS_TRACK_ROUTE = /^\/api\/easynews\/tracks\/([^/]+)$/;
@@ -89,6 +93,9 @@ export default {
       if (albumMatch) {
         return json(await getAlbumDetail(env, decodeURIComponent(albumMatch[1]!)));
       }
+      if (url.pathname === "/api/free") return json(await searchFree(env, url.searchParams.get("q") ?? ""));
+      const free = url.pathname.match(FREE_ALBUM_ROUTE);
+      if (free) return json(await freeAlbum(env, free[1] as FreeSite, free[2]!));
       if (url.pathname === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
         const cachedOnly = url.searchParams.get("cachedOnly") === "true" || url.searchParams.get("cachedOnly") === "1";
@@ -118,6 +125,7 @@ export default {
               : 502;
         return problem(status, error.message);
       }
+      if (error instanceof FreeMusicError) return problem(502, error.message);
       if (error instanceof MusicBrainzError) {
         return problem(error.status, error.message);
       }
@@ -138,6 +146,16 @@ async function change(request: Request, url: URL, env: Env): Promise<Response> {
   if (route === "PUT /api/albums/details") return json(await saveEdit(env, await readBody(request)));
   if (route === "DELETE /api/albums/details") {
     await store(env).remove(url.searchParams.get("id") ?? "");
+    return noContent();
+  }
+  const free = url.pathname.match(FREE_ALBUM_ROUTE);
+  if (free && request.method === "PUT") {
+    const album = await freeAlbum(env, free[1] as FreeSite, free[2]!);
+    await store(env).addFreeAlbum(album);
+    return json(album);
+  }
+  if (free && request.method === "DELETE") {
+    await store(env).removeFreeAlbum(`${free[1]}-${free[2]}`);
     return noContent();
   }
   if (route === "POST /api/torbox/add") return await handleAddDownload(request, env);
@@ -168,6 +186,16 @@ async function savedEasynewsTracks(env: Env): Promise<SavedEasynewsTrack[]> {
     return s.listEasynewsTracks ? await s.listEasynewsTracks() : [];
   } catch (error) {
     console.error("Couldn't read saved Easynews tracks", error);
+    return [];
+  }
+}
+
+async function savedFreeAlbums(env: Env): Promise<Album[]> {
+  try {
+    const s = store(env) as { freeAlbums?: () => Promise<Album[]> };
+    return s.freeAlbums ? await s.freeAlbums() : [];
+  } catch (error) {
+    console.error("Couldn't read saved free albums", error);
     return [];
   }
 }
@@ -227,8 +255,9 @@ async function streamSavedEasynewsTrack(env: Env, request: Request, trackId: str
 }
 
 async function library(env: Env, fresh: boolean): Promise<Library> {
-  const [details, easynewsTracks, ...lists] = await Promise.all([
+  const [details, free, easynewsTracks, ...lists] = await Promise.all([
     savedDetails(env),
+    savedFreeAlbums(env),
     savedEasynewsTracks(env),
     ...SOURCES.map(async (source) => {
       try {
@@ -242,7 +271,7 @@ async function library(env: Env, fresh: boolean): Promise<Library> {
       }
     }),
   ]);
-  const rawAlbums = [...lists.flat(), ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
+  const rawAlbums = [...free, ...lists.flat(), ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
     const saved = details[album.id];
     return saved ? applyDetails(album, saved) : album;
   });

@@ -90,6 +90,17 @@ createServer((request, response) => {
   if (url.pathname === "/ws/2/release-group") {
     // The real service is often briefly busy too.
     if ((lookups += 1) % 3 === 0) return response.writeHead(503).end();
+    if (url.searchParams.has("artist") || !url.searchParams.get("query").includes("releasegroup:")) {
+      const releases = [["Harbour Lights", "Album", 2003], ["Second Tide", "Album", 2006], ["Paper Boats", "Single", 2003]];
+      const groups = releases.map(([title, type, year], i) => ({
+        id: `${i + 1}1111111-1111-1111-1111-111111111111`,
+        title,
+        "primary-type": type,
+        "first-release-date": String(year),
+        "artist-credit": [{ name: "The Lanterns", artist: { id: "22222222-2222-2222-2222-222222222222" } }],
+      }));
+      return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ "release-groups": groups }));
+    }
     const known = url.searchParams.get("query").includes("Harbour Lights");
     const group = {
       id: "11111111-2222-3333-4444-555555555555",
@@ -100,6 +111,31 @@ createServer((request, response) => {
     };
     response.setHeader("Content-Type", "application/json");
     return response.end(JSON.stringify({ "release-groups": known ? [group] : [] }));
+  }
+  if (url.pathname === "/advancedsearch.php") {
+    const docs = [
+      { identifier: "tide1998-05-14.sbd", creator: "The Lanterns", date: "1998-05-14T00:00:00Z", venue: "Pier Pavilion", coverage: "Whitby" },
+      { identifier: "tide1999-07-02.aud", creator: "The Lanterns", date: "1999-07-02T00:00:00Z", venue: "Corn Exchange", coverage: "Leeds" },
+    ];
+    return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ response: { docs } }));
+  }
+  if (url.pathname.startsWith("/metadata/")) {
+    const metadata = { creator: "The Lanterns", date: "1998-05-14", venue: "Pier Pavilion", collection: ["etree"] };
+    const files = ["Low Tide", "Paper Boats", "Encore"].map((title, i) => ({
+      name: `d1t0${i + 1}.mp3`,
+      format: "VBR MP3",
+      title,
+      track: String(i + 1),
+    }));
+    return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ metadata, files }));
+  }
+  if (url.pathname.startsWith("/download/")) url.pathname = `/file/9/${url.pathname.match(/(\d)\.mp3$/)[1]}`;
+  if (url.pathname === "/ws/2/artist") {
+    const artists = [{ id: "22222222-2222-2222-2222-222222222222", name: "The Lanterns", country: "GB", tags: [{ name: "folk", count: 3 }] }];
+    return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ artists }));
+  }
+  if (url.pathname.startsWith("/ws/2/artist/")) {
+    return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ id: url.pathname.slice(13), name: "The Lanterns", country: "GB" }));
   }
   const [, id, file] = url.pathname.match(/^\/file\/(\d+)\/(\d+)$/) ?? [];
   if (!id) return response.writeHead(404).end();
@@ -115,7 +151,7 @@ createServer((request, response) => {
   });
   response.end(body.subarray(start, end + 1));
 }).listen(PORT, "127.0.0.1", () => {
-  const vars = { TORBOX_API_URL: origin, MUSICBRAINZ_URL: origin, TORBOX_API_KEY: "demo", DEV_USER_EMAIL: "demo@example.com" };
+  const vars = { TORBOX_API_URL: origin, MUSICBRAINZ_URL: origin, ARCHIVE_URL: origin, TORBOX_API_KEY: "demo", DEV_USER_EMAIL: "demo@example.com" };
   const args = Object.entries(vars).flatMap(([key, value]) => ["--var", `${key}:${value}`]);
   const wrangler = spawn("npx", ["wrangler", "dev", "--port", "8787", ...args], { stdio: "inherit" });
   wrangler.on("exit", (code) => process.exit(code ?? 0));

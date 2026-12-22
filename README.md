@@ -11,6 +11,8 @@ A private web app for playing the music saved in your TorBox account. It runs on
 
 The app refuses every visitor without a valid sign-in for that Access application.
 
+Optional: to include Jamendo in **Discover > Free music**, get a free client ID from [Jamendo's developer portal](https://devportal.jamendo.com) and add it as a secret called `JAMENDO_CLIENT_ID`.
+
 ## Work on it
 
 - `npm run demo` runs the app at http://localhost:8787 with made-up albums and test tones.
@@ -24,3 +26,5 @@ The Worker lists finished TorBox torrents and web downloads, and treats each fol
 New albums are looked up on MusicBrainz, which is sent only the artist and album name, and artwork comes from the Cover Art Archive. The answers, and any corrections made with **Edit details**, are kept in a Durable Object shared by everyone who signs in. Corrections change what the app shows and never touch the files in TorBox.
 
 Favourites, playlists and listening stats are private to each person: every signed-in email address has its own Durable Object. A song counts as played after 30 seconds, or half of a shorter song.
+
+**Free music** searches the Internet Archive's Live Music Archive and Jamendo, whose artists allow their music to be shared. Adding an album saves only its details, and its songs play straight from the site they're on.

@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import type { FreeSite } from "../shared/types";
 
 export type Route =
   | { page: "home" }
   | { page: "albums" }
-  | { page: "artists" | "playlists" | "favourites" | "stats" | "queue" | "discover" }
+  | { page: "artists" | "playlists" | "favourites" | "stats" | "queue" | "discover" | "wishlist" }
+  | { page: "free"; query: string }
+  | { page: "free-album"; site: FreeSite; id: string }
   | { page: "discover-artist"; id: string }
   | { page: "discover-album"; id: string }
   | { page: "playlist"; id: string }
@@ -17,6 +20,9 @@ export const playlistLink = (id: string) => `#playlist/${id}`;
 export const searchLink = (query: string) => `#search/${encodeURIComponent(query)}`;
 export const discoverArtistLink = (id: string) => `#discover/artist/${encodeURIComponent(id)}`;
 export const discoverAlbumLink = (id: string) => `#discover/album/${encodeURIComponent(id)}`;
+
+export const freeSearchLink = (query: string) => `#free/search/${encodeURIComponent(query)}`;
+export const freeAlbumLink = (site: FreeSite, id: string) => `#free/${site}/${encodeURIComponent(id)}`;
 
 export function useRoute(): Route {
   const [route, setRoute] = useState(read);
@@ -46,7 +52,13 @@ function read(): Route {
     case "favourites":
     case "stats":
     case "queue":
+    case "wishlist":
       return { page };
+  }
+  if (page === "free") {
+    const [, kind, rest] = value.match(/^(\w+)\/(.+)$/) ?? [];
+    if ((kind === "archive" || kind === "jamendo") && rest) return { page: "free-album", site: kind, id: rest };
+    return { page: "free", query: kind === "search" && rest ? rest : "" };
   }
   if (page === "discover") {
     if (rest[0] === "artist" && rest[1]) {

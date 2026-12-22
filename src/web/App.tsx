@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
-import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage } from "./DiscoverPage";
+import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, ownedLookup } from "./DiscoverPage";
+import { FreeAlbumPage, FreePage } from "./FreePage";
 import { HomePage } from "./HomePage";
 import { BackIcon, ForwardIcon, RefreshIcon, SearchIcon } from "./icons";
 import { PlayerBar } from "./PlayerBar";
@@ -17,6 +18,7 @@ import { useListening } from "./useListening";
 import { PersonalContext, usePersonal } from "./usePersonal";
 import { usePlayer, type Player } from "./usePlayer";
 import type { Song } from "./useQueue";
+import { WishlistPage } from "./WishlistPage";
 import { searchLink, useRoute, type Route } from "./useRoute";
 
 export function App() {
@@ -29,6 +31,7 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
+  const isDiscover = ["discover", "discover-artist", "discover-album", "wishlist", "free", "free-album"].includes(route.page);
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
@@ -65,10 +68,10 @@ export function App() {
                   <button className="secondary" onClick={() => reload(true)}>Try again</button>
                 </div>
               )}
-              {!albums && !error && route.page !== "discover" && route.page !== "discover-artist" && route.page !== "discover-album" && (
+              {!albums && !error && !isDiscover && (
                 <p className="notice">Loading your library…</p>
               )}
-              {(albums !== null || route.page === "discover" || route.page === "discover-artist" || route.page === "discover-album") && (
+              {(albums !== null || isDiscover) && (
                 <Page
                   route={route}
                   albums={albums ?? []}
@@ -113,6 +116,14 @@ function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProp
   }
   if (route.page === "discover-album") {
     return <DiscoverAlbumPage id={route.id} albums={albums} player={player} say={say} onAdded={onAdded} />;
+  }
+  if (route.page === "wishlist") return <WishlistPage owned={ownedLookup(albums)} player={player} />;
+  if (route.page === "free") return <FreePage query={route.query} albums={albums} />;
+  if (route.page === "free-album") {
+    const { site, id } = route;
+    return (
+      <FreeAlbumPage key={site + id} site={site} id={id} albums={albums} player={player} say={say} onChanged={onEdited} />
+    );
   }
   if (route.page === "search") return <SearchPage query={route.query} albums={albums} player={player} />;
   if (route.page === "artist") return <ArtistPage name={route.name} albums={albums} playingId={playingId} />;

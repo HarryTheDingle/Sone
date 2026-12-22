@@ -766,12 +766,18 @@ function easynewsToSong(
   return { album, track };
 }
 
-function ownedLookup(albums: Album[]): Map<string, Album> {
+export type OwnedAlbums = Map<string, Album>;
+
+export function ownedLookup(albums: Album[]): OwnedAlbums {
   const map = new Map<string, Album>();
   for (const album of albums) {
     map.set(albumKey(album.artist, album.title), album);
   }
   return map;
+}
+
+export function ownedAlbum(owned: OwnedAlbums, album: { artist: string | null; title: string }): Album | undefined {
+  return owned.get(albumKey(album.artist, album.title));
 }
 
 function albumKey(artist: string | null, title: string): string {

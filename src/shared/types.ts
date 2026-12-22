@@ -26,11 +26,14 @@ export interface Album {
   /** Tried in order: saved artwork from MusicBrainz, then an image file beside the tracks. */
   artUrls: string[];
   tracks: Track[];
+  /** Null for free music, which stays on the site it came from. */
   download: {
     url: string;
     /** TorBox zips a whole item, so albums saved together download together. */
     albums: number;
-  };
+  } | null;
+  /** Set for free music, with its page on the site it plays from. */
+  free?: { site: FreeSite; page: string };
   /** True while the album still needs an online lookup for artwork and details. */
   needsLookup: boolean;
   /** True when someone has corrected the album's name or track titles by hand. */
@@ -41,6 +44,23 @@ export interface Album {
 
 export interface Library {
   albums: Album[];
+}
+
+export type FreeSite = "archive" | "jamendo";
+
+export interface FreeAlbum {
+  site: FreeSite;
+  id: string;
+  title: string;
+  artist: string | null;
+  year: number | null;
+  detail: string | null;
+  artUrl: string | null;
+}
+
+export interface FreeSearchResult {
+  albums: FreeAlbum[];
+  sites: { archive: "ok" | "error"; jamendo: "ok" | "unconfigured" | "error" };
 }
 
 export interface CatalogArtist {
