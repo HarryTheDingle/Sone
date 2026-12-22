@@ -10,10 +10,23 @@
   },
   // Pull request builds need this block. Previews get no secrets, so they refuse every visitor.
   "previews": {
-    "durable_objects": { "bindings": [{ "name": "LIBRARY", "class_name": "LibraryStore" }] }
+    "durable_objects": {
+      "bindings": [
+        { "name": "LIBRARY", "class_name": "LibraryStore" },
+        { "name": "LISTENERS", "class_name": "ListenerStore" }
+      ]
+    }
   },
-  "durable_objects": { "bindings": [{ "name": "LIBRARY", "class_name": "LibraryStore" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LibraryStore"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "LIBRARY", "class_name": "LibraryStore" },
+      { "name": "LISTENERS", "class_name": "ListenerStore" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LibraryStore"] },
+    { "tag": "v2", "new_sqlite_classes": ["ListenerStore"] }
+  ],
   "observability": { "enabled": true },
   "assets": {
     "directory": "./dist",

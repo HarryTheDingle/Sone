@@ -71,7 +71,8 @@ h2 { font-size: 1rem; font-weight: 600; color: var(--mist); padding: 1.5rem 0.75
 .player-names span { color: var(--mist); font-size: 0.9375rem; }
 .player-buttons { display: flex; align-items: center; }
 .icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; }
-.icon:disabled { color: var(--lift); }
+.icon:disabled { color: #456a75; }
+@media (hover: hover) { .icon:hover:not(:disabled, .play) { background: var(--lift); } }
 .icon.play { background: var(--chalk); color: var(--deep); }
 .player-seek { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.75rem; color: var(--mist); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 
@@ -93,8 +94,8 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .search { flex: 1 1 14rem; max-width: 28rem; font: inherit; color: var(--chalk); background: var(--deep); border: 0; border-radius: 99px; padding: 0.7rem 1.2rem; }
 .search::placeholder { color: var(--mist); opacity: 1; }
 
-.tabs { display: flex; gap: 1.5rem; }
-.tabs a { font-size: clamp(1.75rem, 1.3rem + 2vw, 2.75rem); font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; color: #6f9196; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem clamp(0.9rem, 3vw, 1.5rem); }
+.tabs a { font-size: clamp(1.3rem, 0.8rem + 2.6vw, 2.75rem); font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; color: #6f9196; padding-block: 0.4rem; }
 .tabs a:hover, .tabs a[aria-current] { color: var(--chalk); }
 
 .artists { margin-top: 1.5rem; }
@@ -107,7 +108,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .results h2 { font-size: 1.5rem; color: var(--chalk); letter-spacing: -0.02em; padding: 2.25rem 0 0; }
 .results .shelf, .results .artists { margin-top: 1rem; }
 .song { width: 100%; display: flex; align-items: center; gap: 0.9rem; text-align: left; padding: 0.5rem 0.75rem; margin-inline: -0.75rem; border-radius: 6px; }
-.song:hover:not(:disabled) { background: var(--lift); }
+button.song:hover:not(:disabled) { background: var(--lift); }
 .song:disabled { opacity: 0.6; }
 .song .sleeve { width: 3rem; flex: none; }
 .song > span > * { display: block; overflow-wrap: anywhere; }
@@ -126,4 +127,39 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 @media (max-width: 40rem) {
   header { flex-wrap: wrap; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
+}
+
+.row { display: flex; align-items: center; }
+.row > :first-child { flex: 1; min-width: 0; }
+.row > .icon { flex: none; color: var(--mist); }
+.row > .icon:disabled { color: #456a75; }
+.row > .favourite[aria-pressed="true"] { color: var(--lamp); }
+.songs { margin-top: 1rem; }
+.songs .song, .results > .row .song { margin-inline: 0; }
+.songs, .results > .row { margin-inline: -0.75rem; }
+
+.new-playlist { display: flex; gap: 0.75rem; max-width: 30rem; margin-top: 1.5rem; }
+.new-playlist input { flex: 1; min-width: 0; font: inherit; color: var(--chalk); background: var(--deep); border: 1px solid #4b6f79; border-radius: 6px; padding: 0.65rem 0.8rem; }
+.new-playlist .secondary { padding-inline: 1.25rem; }
+.danger { background: #8f3324; }
+.danger:hover:not(:disabled) { background: #a63d2c; }
+
+.menu { width: min(26rem, 100vw); max-width: none; max-height: 85dvh; margin: auto; padding: 0; border: 0; border-radius: 12px; background: var(--deep); color: var(--chalk); }
+.menu::backdrop { background: rgb(4 14 18 / 0.7); }
+.menu-body { display: grid; padding: 1rem; }
+.menu-body > button, .menu-body > a { text-align: left; padding: 0.75rem; border-radius: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.menu-body > button:hover, .menu-body > a:hover { background: var(--lift); }
+.menu-body > .song { margin: 0 0 0.5rem; }
+.menu .new-playlist { margin: 0.5rem 0.75rem; }
+.menu-body > .menu-close { color: var(--mist); }
+
+.message { position: sticky; bottom: 7.5rem; z-index: 1; align-self: center; max-width: calc(100vw - 2rem); padding: 0.7rem 1.25rem; border-radius: 99px; background: var(--chalk); color: var(--deep); font-weight: 600; }
+.message:empty { visibility: hidden; padding: 0; }
+
+.stats-total { font-size: 1.5rem; font-weight: 600; line-height: 1.25; max-width: 32rem; text-wrap: balance; }
+.stats .secondary { padding-inline: 1.25rem; }
+.stats .secondary[aria-pressed="true"] { background: var(--chalk); color: var(--deep); }
+
+@media (max-width: 40rem) {
+  .menu { margin-bottom: 0; border-radius: 12px 12px 0 0; }
 }

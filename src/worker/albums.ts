@@ -1,4 +1,5 @@
 import type { AlbumDetails } from "../shared/details";
+import { BadRequest, fields, text } from "./input";
 import { findAlbum, type MusicBrainzEnv } from "./musicbrainz";
 import type { LibraryStore } from "./store";
 
@@ -6,13 +7,10 @@ export interface AlbumsEnv extends MusicBrainzEnv {
   LIBRARY: DurableObjectNamespace<LibraryStore>;
 }
 
-export class BadRequest extends Error {}
-
 export const store = (env: AlbumsEnv) => env.LIBRARY.getByName("household");
 
 /** Looks an album up by the names it shows now, and saves the answer. */
-export async function lookUp(env: AlbumsEnv, body: unknown): Promise<AlbumDetails> {
-  const input = fields(body);
+export async function lookUp(env: AlbumsEnv, input: Record<string, unknown>): Promise<AlbumDetails> {
   const id = text(input.id, "id");
   const title = text(input.title, "title");
   const artist = text(input.artist, "artist");
@@ -38,8 +36,7 @@ export async function lookUp(env: AlbumsEnv, body: unknown): Promise<AlbumDetail
 }
 
 /** Saves someone's corrections. New names get a new artwork lookup. */
-export async function saveEdit(env: AlbumsEnv, body: unknown): Promise<AlbumDetails> {
-  const input = fields(body);
+export async function saveEdit(env: AlbumsEnv, input: Record<string, unknown>): Promise<AlbumDetails> {
   const id = text(input.id, "id");
   const title = text(input.title, "title");
   const artist = input.artist === null ? null : text(input.artist, "artist");
@@ -62,15 +59,4 @@ export async function saveEdit(env: AlbumsEnv, body: unknown): Promise<AlbumDeta
   };
   await store(env).save(id, details);
   return details;
-}
-
-function fields(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new BadRequest("Unexpected request.");
-  return value as Record<string, unknown>;
-}
-
-function text(value: unknown, name: string): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  if (!trimmed || trimmed.length > 500) throw new BadRequest(`The ${name} can't be empty or longer than 500 characters.`);
-  return trimmed;
 }

@@ -1,8 +1,9 @@
 import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { AlbumDetails } from "../src/shared/details";
 import { authenticate } from "../src/worker/auth";
-import worker, { type Env } from "../src/worker/index";
+import worker, { ListenerStore, type Env } from "../src/worker/index";
 
 const SITE = "https://music.example.com";
 const access = { ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com", ACCESS_AUD: "aud-1" };
@@ -13,7 +14,17 @@ const library = {
   save: async (id: string, details: AlbumDetails) => void saved.set(id, details),
   remove: async (id: string) => void saved.delete(id),
 };
+/** Runs the real store on Node's SQLite, one per person as in production. */
+const listeners = new Map<string, ListenerStore>();
+function listenerStore(name: string): ListenerStore {
+  const db = new DatabaseSync(":memory:");
+  const exec = (query: string, ...values: SQLInputValue[]) => db.prepare(query).all(...values);
+  const store = listeners.get(name) ?? new ListenerStore({ storage: { sql: { exec } } } as never, {});
+  listeners.set(name, store);
+  return store;
+}
 const local: Env = {
+  LISTENERS: { getByName: listenerStore } as never,
   LIBRARY: { getByName: () => library } as never,
   DEV_USER_EMAIL: "me@example.com",
   TORBOX_API_KEY: "secret-key",
@@ -27,6 +38,7 @@ beforeAll(async () => {
 afterEach(() => {
   vi.unstubAllGlobals();
   saved.clear();
+  listeners.clear();
 });
 
 function torbox(reply: (url: URL) => unknown) {
@@ -192,5 +204,70 @@ describe("album details", () => {
     expect((await send("PUT", "/api/albums/details", {}, "https://evil.example")).status).toBe(403);
     expect((await send("PUT", "/api/albums/details", { ...album, title: " ", year: null, trackTitles: {} })).status).toBe(400);
     expect((await send("PUT", "/api/albums/details", { ...album, year: 20, trackTitles: {} })).status).toBe(400);
+  });
+});
+
+describe("personal music", () => {
+  async function call(method: string, path = "", body?: unknown, email = "me@example.com") {
+    const init = { method, headers: { Origin: "http://localhost" }, body: body === undefined ? undefined : JSON.stringify(body) };
+    const response = await worker.fetch(new Request(`http://localhost/api/me${path}`, init), { ...local, DEV_USER_EMAIL: email });
+    return { status: response.status, body: response.status === 204 ? null : ((await response.json()) as any) };
+  }
+
+  it("keeps each person's music apart, whatever the case of their email", async () => {
+    await call("PUT", "/favourites/torrents-1-0");
+    await call("POST", "/playlists", { name: "Mine", trackIds: [] });
+    expect((await call("GET", "", undefined, "dad@example.com")).body).toEqual({ favourites: [], playlists: [] });
+    expect((await call("GET", "", undefined, "Me@Example.com")).body.favourites).toEqual(["torrents-1-0"]);
+  });
+
+  it("adds and removes favourites, newest first", async () => {
+    await call("PUT", "/favourites/torrents-1-0");
+    await call("PUT", "/favourites/webdl-2-3");
+    await call("PUT", "/favourites/torrents-1-0");
+    expect((await call("GET")).body.favourites).toEqual(["webdl-2-3", "torrents-1-0"]);
+    await call("DELETE", "/favourites/webdl-2-3");
+    expect((await call("GET")).body.favourites).toEqual(["torrents-1-0"]);
+  });
+
+  it("creates, adds to, reorders and deletes playlists", async () => {
+    const { body: list } = await call("POST", "/playlists", { name: " Road trip ", trackIds: ["torrents-1-0"] });
+    expect(list).toMatchObject({ name: "Road trip" });
+    await call("POST", `/playlists/${list.id}/tracks`, { trackId: "torrents-1-1" });
+    const added = await call("POST", `/playlists/${list.id}/tracks`, { trackId: "torrents-1-1" });
+    expect(added.body.trackIds).toEqual(["torrents-1-0", "torrents-1-1"]);
+    await call("PUT", `/playlists/${list.id}`, { name: "Trip", trackIds: ["torrents-1-1", "torrents-1-0"] });
+    expect((await call("GET")).body.playlists).toEqual([
+      { id: list.id, name: "Trip", trackIds: ["torrents-1-1", "torrents-1-0"] },
+    ]);
+    expect((await call("DELETE", `/playlists/${list.id}`)).status).toBe(204);
+    // Another device still showing it can't bring it back.
+    expect((await call("PUT", `/playlists/${list.id}`, { name: "Trip", trackIds: [] })).status).toBe(400);
+    expect((await call("GET")).body.playlists).toEqual([]);
+  });
+
+  it("counts a play once however often it is updated, within the days asked for", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1), toFake: ["Date"] });
+    const play = (n: number, trackId: string, seconds: number) =>
+      call("PUT", `/plays/00000000-0000-4000-8000-00000000000${n}`, { trackId, seconds });
+    await play(1, "torrents-1-0", 100);
+    vi.setSystemTime(Date.UTC(2026, 2, 1));
+    await play(2, "torrents-1-1", 30);
+    await play(2, "torrents-1-1", 90.4);
+    await play(3, "torrents-1-1", 10);
+    expect((await call("GET", "/stats")).body).toEqual({
+      seconds: 200,
+      plays: 3,
+      tracks: [{ id: "torrents-1-1", plays: 2 }, { id: "torrents-1-0", plays: 1 }],
+    });
+    expect((await call("GET", "/stats?days=30")).body).toMatchObject({ seconds: 100, plays: 2 });
+    vi.useRealTimers();
+  });
+
+  it("refuses unexpected values and unknown routes", async () => {
+    expect((await call("PUT", "/favourites/nonsense")).status).toBe(400);
+    expect((await call("POST", "/playlists", { name: "", trackIds: [] })).status).toBe(400);
+    expect((await call("PUT", "/plays/nope", { trackId: "torrents-1-0", seconds: 5 })).status).toBe(400);
+    expect((await call("GET", "/nothing")).status).toBe(404);
   });
 });

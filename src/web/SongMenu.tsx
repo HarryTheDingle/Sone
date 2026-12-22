@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { SongNames } from "./Songs";
+import { Sleeve } from "./Sleeve";
+import { useShared } from "./usePersonal";
+import type { Player } from "./usePlayer";
+import type { Song } from "./useQueue";
+import { albumLink } from "./useRoute";
+
+interface Props {
+  song: Song;
+  player: Player;
+  say(message: string): void;
+  onClose(): void;
+}
+
+export function SongMenu({ song, player, say, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { personal } = useShared();
+  const [busy, setBusy] = useState(false);
+  const { album, track } = song;
+  const close = () => dialog.current?.close();
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  function queue(add: (song: Song) => void, message: string) {
+    add(song);
+    say(message);
+    close();
+  }
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get("name")).trim();
+    if (!name) return;
+    setBusy(true);
+    const created = await personal.createPlaylist(name, [track.id]);
+    if (created) say(`Added to ${created.name}.`);
+    close();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="menu"
+      aria-label={`More for ${track.title}`}
+      onClose={onClose}
+      onClick={(event) => event.target === event.currentTarget && close()}
+    >
+      <div className="menu-body">
+        <div className="song">
+          <Sleeve album={album} />
+          <SongNames title={track.title} detail={album.artist ?? album.title} />
+        </div>
+        <button onClick={() => queue(player.playNext, "Playing next.")}>Play next</button>
+        <button onClick={() => queue(player.addToQueue, "Added to the queue.")}>Add to queue</button>
+        <a href={albumLink(album.id)} onClick={close}>Go to album</a>
+        {personal.playlists && (
+          <>
+            <h2>Add to a playlist</h2>
+            {personal.playlists.map((playlist) => (
+              <button
+                key={playlist.id}
+                onClick={() => {
+                  void personal.addToPlaylist(playlist, song);
+                  close();
+                }}
+              >
+                {playlist.name}
+              </button>
+            ))}
+            <NewPlaylistForm busy={busy} onSubmit={create} />
+          </>
+        )}
+        <button className="menu-close" onClick={close}>Close</button>
+      </div>
+    </dialog>
+  );
+}
+
+export function NewPlaylistForm({ busy, onSubmit }: { busy: boolean; onSubmit(event: FormEvent<HTMLFormElement>): void }) {
+  return (
+    <form className="new-playlist" onSubmit={onSubmit}>
+      <input name="name" placeholder="New playlist name" aria-label="New playlist name" required maxLength={500} />
+      <button className="secondary" disabled={busy}>Create</button>
+    </form>
+  );
+}
