@@ -13,19 +13,26 @@ The app refuses every visitor without a valid sign-in for that Access applicatio
 
 Optional: to include Jamendo in **Discover > Free music**, get a free client ID from [Jamendo's developer portal](https://devportal.jamendo.com) and add it as a secret called `JAMENDO_CLIENT_ID`.
 
-## Sone, the phone app
+## Sone, the phone apps
 
-Sone plays the same library on an iPhone (iOS 16 or later), with lock screen controls and music saved on the phone. It isn't in the App Store: install `Sone.ipa` from the newest [release](https://github.com/HarryTheDingle/debridspot/releases) with a sideloading app, which signs it.
+Sone plays the same library on an iPhone (iOS 16 or later) or an Android phone (Android 8 or later), with lock screen controls and music saved on the phone. It isn't in either app store. The newest [release](https://github.com/HarryTheDingle/debridspot/releases) has both:
 
-To put out a new version, change `version` and `notes` in `src/app/release.json` and merge to `main`. GitHub builds it on a Mac and publishes the release, and the app offers it to everyone who has an older one. Changes merged without a new version aren't published.
+- **iPhone:** install `Sone.ipa` with a sideloading app, which signs it.
+- **Android:** open `Sone.apk` on the phone and allow installing from that source.
 
-The app signs in through the same Access application as the website, for as long as that application's **Session duration** allows. If the website moves to another address, change `SONE_SERVER` in `ios/App/App.xcodeproj/project.pbxproj`.
+To put out a new version, change `version` and `notes` in `src/app/release.json` and merge to `main`. GitHub builds both apps and publishes the release, and the apps offer it to anyone who has an older version. Changes merged without a new version aren't published.
+
+Android updates install from inside the app once the website can read this private repository's releases. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with **Contents** set to **Read-only**, and add it to the Worker as a secret called `GITHUB_TOKEN`. Without it, the app opens the release page instead, which needs a GitHub account with access.
+
+Android only accepts updates signed with the same key as before. The first build makes that key and keeps it in a draft release called **Android signing key**, so don't delete that.
+
+The apps sign in through the same Access application as the website, for as long as that application's **Session duration** allows. If the website moves to another address, change `SONE_SERVER` in `ios/App/App.xcodeproj/project.pbxproj` and `android/app/build.gradle`.
 
 ## Work on it
 
 - `npm run demo` runs the app at http://localhost:8787 with made-up albums and test tones.
 - `npm run dev` runs it with your own TorBox account. Copy `.dev.vars.example` to `.dev.vars` first.
-- `npm run app:dev`, next to either of those, opens the phone app's screens in a browser. A stand-in replaces the parts that only work on a phone.
+- `npm run app:dev`, next to either of those, opens the phone apps' screens in a browser. A stand-in replaces the parts that only work on a phone.
 - `npm test` and `npm run typecheck` check it.
 
 ## How it works
@@ -38,4 +45,4 @@ Favourites, playlists and listening stats are private to each person: every sign
 
 **Free music** searches the Internet Archive's Live Music Archive and Jamendo, whose artists allow their music to be shared. Adding an album saves only its details, and its songs play straight from the site they're on.
 
-The phone app's screens are web pages in `src/app`, packed into the app with Capacitor, and share `src/web`'s code for the library, queue and playlists. Everything that has to keep going while the screen is off is in `ios/App/App/Sone`: playback, sign-in, downloads and reporting what was played. The screens never see the sign-in token.
+The phone apps' screens are web pages in `src/app`, packed into each app with Capacitor, and share `src/web`'s code for the library, queue and playlists. Everything that has to keep going while the screen is off is in `ios/App/App/Sone` and `android/app/src/main/kotlin/app/sone`: playback, sign-in, downloads and reporting what was played. The screens never see the sign-in token.

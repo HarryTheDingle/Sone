@@ -101,7 +101,7 @@
     await shot("signed-in");
     await report("log", "Now with the website switched off");
     await report("offline", 1); await wait(1500);
-    await press("On this phone"); await shot("saved");
+    await press("Library"); await press("On this phone"); await shot("saved");
     await press("Play");
     await until("plays without the website", async () => { const s = await state(); return s.playing && s.time > 1; });
     await check("plays saved songs offline", true);

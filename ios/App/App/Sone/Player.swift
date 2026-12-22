@@ -362,7 +362,8 @@ final class Player: NSObject {
         startAt = time
         wantsToPlay = false
         clearPlayer()
-        error = "Couldn't play \(current?.title ?? "this"). Check your connection, then try again."
+        let advice = current?.format.lowercased() == "ogg" ? "iPhones can't play OGG files." : "Check your connection, then try again."
+        error = "Couldn't play \(current?.title ?? "this"). \(advice)"
         changed()
     }
 

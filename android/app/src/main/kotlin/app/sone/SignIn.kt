@@ -64,7 +64,8 @@ class SignIn(activity: Activity, private var done: ((String?) -> Unit)?) : Dialo
         this.done = null
         done(token)
         dismiss()
-        web.destroy()
+        // This is often called by the page itself, so it's let finish first.
+        onMain(web::destroy)
     }
 
     companion object {
