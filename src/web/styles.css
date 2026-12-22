@@ -1046,7 +1046,7 @@ input[type="range"]::-moz-range-thumb {
     bottom: 0;
     z-index: 35;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     background: #0a0a0a;
     border-top: 1px solid #222;
     padding: 0.4rem 0 max(0.4rem, env(safe-area-inset-bottom));

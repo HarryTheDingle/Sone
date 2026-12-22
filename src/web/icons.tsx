@@ -29,3 +29,4 @@ export const CheckIcon = icon("M9.55 17.6 4.2 12.25l1.4-1.4 3.95 3.95 8.85-8.85 
 export const RefreshIcon = icon("M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z");
 export const BackIcon = icon("M15.4 5 8.4 12l7 7-1.4 1.4L5.6 12l8.4-8.4L15.4 5z");
 export const ForwardIcon = icon("M8.6 5 15.6 12l-7 7 1.4 1.4 8.4-8.4L10 3.6 8.6 5z");
+export const BookIcon = icon("M6 4h11a2 2 0 0 1 2 2v13a1 1 0 0 1-1.45.9L14 18.12l-3.55 1.78A1 1 0 0 1 9 19V6H6v13H4V6a2 2 0 0 1 2-2Zm5 2v11.38l3-1.5 3 1.5V6h-6Z");

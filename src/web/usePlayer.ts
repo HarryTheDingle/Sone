@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Album, Track } from "../shared/types";
+import { getOfflineObjectUrl, saveBookProgress } from "./offline";
 import { moveItem, useQueue, type QueuedSong, type Song } from "./useQueue";
 
 export interface Player {
@@ -16,7 +17,7 @@ export interface Player {
   source: string | null;
   upcoming: QueuedSong[];
   /** Replaces the queue with these songs and starts at `first`. */
-  play(songs: Song[], first: Song, source: string): void;
+  play(songs: Song[], first: Song, source: string, startAt?: number): void;
   playNext(song: Song): void;
   addToQueue(song: Song): void;
   jump(key: number): void;
@@ -29,10 +30,13 @@ export interface Player {
   seek(seconds: number): void;
   volume: number;
   setVolume(level: number): void;
+  playbackRate: number;
+  setPlaybackRate(rate: number): void;
 }
 
 export function usePlayer(): Player {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
   const retried = useRef(false);
   const queue = useQueue();
   const { current, step } = queue;
@@ -44,23 +48,43 @@ export function usePlayer(): Player {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(1);
+  const [playbackRate, setPlaybackRateState] = useState(1);
+  const rateRef = useRef(1);
 
   // A rejected play() is either an interrupted load or a failure the error event reports.
   const start = (audio: HTMLAudioElement) => void audio.play().catch(() => {});
 
-  /** Plays wherever the queue is now, from the beginning. */
-  const playCurrent = useCallback(() => {
-    const audio = audioRef.current;
-    const song = current();
-    if (!audio || !song) return;
-    retried.current = false;
-    setPlayId((id) => id + 1);
-    setError(null);
-    setTime(0);
-    setDuration(0);
-    audio.src = song.track.url;
-    start(audio);
-  }, [current]);
+  /** Plays wherever the queue is now, from the beginning (or an optional resume timestamp). */
+  const playCurrent = useCallback(
+    (startAt?: number) => {
+      const audio = audioRef.current;
+      const song = current();
+      if (!audio || !song) return;
+      retried.current = false;
+      setPlayId((id) => id + 1);
+      setError(null);
+      setTime(startAt ?? 0);
+      setDuration(0);
+
+      void (async () => {
+        const localUrl = await getOfflineObjectUrl(song.track.url);
+        if (current()?.track.id !== song.track.id) {
+          if (localUrl) URL.revokeObjectURL(localUrl);
+          return;
+        }
+        if (blobUrlRef.current) {
+          URL.revokeObjectURL(blobUrlRef.current);
+          blobUrlRef.current = null;
+        }
+        if (localUrl) blobUrlRef.current = localUrl;
+        audio.src = localUrl ?? song.track.url;
+        audio.playbackRate = rateRef.current;
+        if (startAt && startAt > 0) audio.currentTime = startAt;
+        start(audio);
+      })();
+    },
+    [current],
+  );
 
   const go = useCallback(
     (by: 1 | -1) => {
@@ -85,7 +109,13 @@ export function usePlayer(): Player {
       setLoading(false);
       retried.current = false;
     });
-    on("timeupdate", () => setTime(audio.currentTime));
+    on("timeupdate", () => {
+      setTime(audio.currentTime);
+      const song = current();
+      if (song?.album.kind === "audiobook" && audio.currentTime > 3) {
+        saveBookProgress(song.album.id, song.track.id, audio.currentTime);
+      }
+    });
     on("durationchange", () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0));
     on("ended", () => void go(1));
     on("error", () => {
@@ -109,6 +139,10 @@ export function usePlayer(): Player {
       audio.pause();
       audio.removeAttribute("src");
       audioRef.current = null;
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
     };
   }, [current, go]);
 
@@ -130,10 +164,10 @@ export function usePlayer(): Player {
     playId,
     source,
     upcoming: queue.songs.slice(queue.index + 1),
-    play(songs, first, from) {
+    play(songs, first, from, startAt) {
       if (!queue.replace(songs, first)) return;
       setSource(from);
-      playCurrent();
+      playCurrent(startAt);
     },
     playNext: (song) => add(song, "next"),
     addToQueue: (song) => add(song, "last"),
@@ -166,6 +200,12 @@ export function usePlayer(): Player {
       const clamped = Math.max(0, Math.min(1, level));
       if (audioRef.current) audioRef.current.volume = clamped;
       setVolumeState(clamped);
+    },
+    playbackRate,
+    setPlaybackRate(rate) {
+      rateRef.current = rate;
+      if (audioRef.current) audioRef.current.playbackRate = rate;
+      setPlaybackRateState(rate);
     },
   };
 }

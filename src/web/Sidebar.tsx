@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BookIcon,
   ChartIcon,
   CompassIcon,
   HeartFullIcon,
@@ -49,6 +50,10 @@ export function Sidebar({ route }: { route: Route }) {
             <a href="#discover" aria-current={isDiscover ? "page" : undefined}>
               <CompassIcon />
               <span>Discover</span>
+            </a>
+            <a href="#audiobooks" aria-current={route.page === "audiobooks" ? "page" : undefined}>
+              <BookIcon />
+              <span>Audiobooks</span>
             </a>
             <a href="#albums" aria-current={route.page === "albums" || route.page === "artists" ? "page" : undefined}>
               <LibraryIcon />
@@ -134,6 +139,10 @@ export function Sidebar({ route }: { route: Route }) {
         <a href="#discover" aria-current={isDiscover ? "page" : undefined}>
           <CompassIcon />
           <span>Discover</span>
+        </a>
+        <a href="#audiobooks" aria-current={route.page === "audiobooks" ? "page" : undefined}>
+          <BookIcon />
+          <span>Books</span>
         </a>
         <a href="#albums" aria-current={route.page === "albums" || route.page === "artists" ? "page" : undefined}>
           <LibraryIcon />

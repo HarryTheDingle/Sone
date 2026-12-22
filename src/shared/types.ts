@@ -38,8 +38,18 @@ export interface Album {
   needsLookup: boolean;
   /** True when someone has corrected the album's name or track titles by hand. */
   edited: boolean;
+  /** Distinguishes audiobooks from music albums. */
+  kind?: "music" | "audiobook";
   /** Alternate format copies (e.g. MP3 alongside FLAC) collated under this album. */
   versions?: AlbumVersion[];
+}
+
+export interface CatalogBook {
+  id: string;
+  title: string;
+  author: string | null;
+  year: number | null;
+  artUrl: string | null;
 }
 
 export interface Library {

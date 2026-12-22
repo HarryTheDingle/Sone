@@ -12,6 +12,7 @@ import type {
 } from "../shared/types";
 import { lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
 import { searchApibay, type ApibayEnv } from "./apibay";
+import { searchAudiobookTorrents, searchOpenLibrary } from "./audiobooks";
 import { authenticate, type AuthEnv } from "./auth";
 import {
   getDeezerAlbumDetail,
@@ -107,6 +108,10 @@ export default {
       if (url.pathname === "/api/free") return json(await searchFree(env, url.searchParams.get("q") ?? ""));
       const free = url.pathname.match(FREE_ALBUM_ROUTE);
       if (free) return json(await freeAlbum(env, free[1] as FreeSite, free[2]!));
+      if (url.pathname === "/api/audiobooks/search") {
+        const q = url.searchParams.get("q") ?? "";
+        return json(await searchAudiobooks(env, q));
+      }
       if (url.pathname === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
         const cachedOnly = url.searchParams.get("cachedOnly") === "true" || url.searchParams.get("cachedOnly") === "1";
@@ -307,6 +312,38 @@ async function discoverSearch(
     console.warn("Deezer catalog search failed, falling back to MusicBrainz", error);
   }
   return await searchCatalog(env, query, type);
+}
+
+async function searchAudiobooks(env: Env, query: string) {
+  const trimmed = query.trim();
+  if (!trimmed) return { query: trimmed, books: [], torrents: [], easynews: [] };
+
+  const easynewsEnabled = isEasynewsConfigured(env);
+  const [booksRes, torrentsRes, easynewsRes] = await Promise.allSettled([
+    searchOpenLibrary(trimmed),
+    searchAudiobookTorrents(env, trimmed),
+    easynewsEnabled ? searchEasynews(env, `${trimmed} audiobook`, 20) : Promise.resolve([]),
+  ]);
+
+  const books = booksRes.status === "fulfilled" ? booksRes.value : [];
+  let torrents = torrentsRes.status === "fulfilled" ? torrentsRes.value : [];
+  const easynews = easynewsRes.status === "fulfilled" ? easynewsRes.value : [];
+
+  const hashes = torrents.map((t) => t.hash).filter((h): h is string => Boolean(h));
+  if (hashes.length > 0 && env.TORBOX_API_KEY) {
+    try {
+      const cachedMap = await checkCachedTorrents(env, hashes);
+      torrents = torrents.map((t) => {
+        const files = t.hash ? cachedMap.get(t.hash) : undefined;
+        return files ? { ...t, cached: true, files } : t;
+      });
+    } catch {
+      // Proceed without cache badges if TorBox checkcached fails.
+    }
+  }
+
+  torrents.sort((a, b) => Number(b.cached) - Number(a.cached) || b.seeders - a.seeders);
+  return { query: trimmed, books, torrents, easynews };
 }
 
 interface SearchHints {

@@ -4,7 +4,7 @@ import type { FreeSite } from "../shared/types";
 export type Route =
   | { page: "home" }
   | { page: "albums" }
-  | { page: "artists" | "playlists" | "favourites" | "stats" | "queue" | "discover" | "wishlist" }
+  | { page: "artists" | "playlists" | "favourites" | "stats" | "queue" | "discover" | "wishlist" | "audiobooks" }
   | { page: "free"; query: string }
   | { page: "free-album"; site: FreeSite; id: string }
   | { page: "discover-artist"; id: string }
@@ -47,6 +47,7 @@ function read(): Route {
   }
   switch (page) {
     case "albums":
+    case "audiobooks":
     case "artists":
     case "playlists":
     case "favourites":

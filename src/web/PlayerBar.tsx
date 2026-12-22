@@ -74,6 +74,20 @@ export function PlayerBar({ player }: { player: Player }) {
       </div>
 
       <div className="player-right">
+        {album.kind === "audiobook" && (
+          <button
+            type="button"
+            className="pill-chip"
+            title="Playback speed"
+            onClick={() => {
+              const speeds = [1, 1.25, 1.5, 1.75, 2];
+              const next = speeds[(speeds.indexOf(player.playbackRate) + 1) % speeds.length] ?? 1;
+              player.setPlaybackRate(next);
+            }}
+          >
+            {player.playbackRate}×
+          </button>
+        )}
         <a className="icon" href="#queue" aria-label="Queue" title="Queue">
           <QueueIcon />
         </a>

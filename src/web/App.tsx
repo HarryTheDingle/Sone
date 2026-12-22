@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Album } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
+import { AudiobooksPage } from "./AudiobooksPage";
 import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, ownedLookup, UnifiedSearchPage } from "./DiscoverPage";
 import { FreeAlbumPage, FreePage } from "./FreePage";
 import { HomePage } from "./HomePage";
@@ -31,7 +32,16 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
-  const isDiscover = ["discover", "discover-artist", "discover-album", "search", "wishlist", "free", "free-album"].includes(route.page);
+  const isDiscover = [
+    "discover",
+    "discover-artist",
+    "discover-album",
+    "audiobooks",
+    "search",
+    "wishlist",
+    "free",
+    "free-album",
+  ].includes(route.page);
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
@@ -107,6 +117,9 @@ function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProp
   const playingId = player.album?.id;
   if (route.page === "home") {
     return <HomePage albums={albums} songs={songs} player={player} />;
+  }
+  if (route.page === "audiobooks") {
+    return <AudiobooksPage albums={albums} player={player} say={say} onAdded={onAdded} />;
   }
   if (route.page === "discover") {
     return <DiscoverPage />;

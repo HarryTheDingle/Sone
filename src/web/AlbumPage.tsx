@@ -1,7 +1,14 @@
 import { useState } from "react";
 import type { Album } from "../shared/types";
 import { EditAlbum } from "./EditAlbum";
-import { DownloadIcon } from "./icons";
+import { CheckIcon, DownloadIcon, PlayIcon } from "./icons";
+import {
+  getBookProgress,
+  isAlbumSavedOffline,
+  removeAlbumOffline,
+  saveAlbumOffline,
+  supportsOfflineStorage,
+} from "./offline";
 import { Sleeve } from "./Sleeve";
 import { PlayButtons, SongRow } from "./Songs";
 import { request } from "./useLibrary";
@@ -26,6 +33,9 @@ export function AlbumPage({ album, player, onEdited }: Props) {
   const songs = activeTracks.map((track) => ({ album: activeAlbum, track }));
   const source = albumLink(album.id);
   const discs = new Set(activeTracks.map((track) => track.disc)).size;
+  const isAudiobook = album.kind === "audiobook";
+  const progress = isAudiobook ? getBookProgress(album.id) : null;
+  const resumeSong = progress ? songs.find((s) => s.track.id === progress.trackId) : null;
 
   if (editing) {
     const done = async (changed: boolean) => {
@@ -42,18 +52,33 @@ export function AlbumPage({ album, player, onEdited }: Props) {
           <Sleeve album={album} />
         </div>
         <div className="album-hero-info">
-          <span className="eyebrow">Album</span>
+          <span className="eyebrow">{isAudiobook ? "Audiobook" : "Album"}</span>
           <h1>{album.title}</h1>
           <p className="album-artist">
-            {album.artist ? <a href={artistLink(album.artist)}>{album.artist}</a> : "Unknown artist"}
+            {album.artist ? <a href={artistLink(album.artist)}>{album.artist}</a> : isAudiobook ? "Audiobook" : "Unknown artist"}
             {album.year ? <span> · {album.year}</span> : null}
-            <span> · {activeTracks.length} {activeTracks.length === 1 ? "song" : "songs"}</span>
+            <span>
+              {" "}· {activeTracks.length}{" "}
+              {isAudiobook ? (activeTracks.length === 1 ? "part" : "parts") : activeTracks.length === 1 ? "song" : "songs"}
+            </span>
           </p>
         </div>
       </div>
 
       <div className="album-actions">
-        <PlayButtons songs={songs} source={source} label="Play" player={player} />
+        {resumeSong && progress ? (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => player.play(songs, resumeSong, source, progress.time)}
+          >
+            <PlayIcon />
+            Resume ({formatClock(progress.time)})
+          </button>
+        ) : (
+          <PlayButtons songs={songs} source={source} label="Play" player={player} />
+        )}
+        <OfflineButton album={activeAlbum} />
         {activeDownload && !album.id.startsWith("easynews-") && <DownloadButton download={activeDownload} />}
         <button className="text" onClick={() => setEditing(true)}>Edit details</button>
         {versions && (
@@ -99,9 +124,45 @@ export function AlbumPage({ album, player, onEdited }: Props) {
   );
 }
 
+function OfflineButton({ album }: { album: Album }) {
+  const [saved, setSaved] = useState(() => isAlbumSavedOffline(album.id));
+  const [progress, setProgress] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!supportsOfflineStorage()) return null;
+
+  async function toggle() {
+    setError(null);
+    if (saved) {
+      await removeAlbumOffline(album.id);
+      setSaved(false);
+      return;
+    }
+    setProgress("Starting…");
+    try {
+      await saveAlbumOffline(album, (done, total) => setProgress(`Saving ${done}/${total}…`));
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn't save offline.");
+    } finally {
+      setProgress(null);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="secondary" onClick={() => void toggle()} disabled={progress !== null}>
+        {saved ? <CheckIcon /> : <DownloadIcon />}
+        {progress ?? (saved ? "Saved Offline" : "Save Offline")}
+      </button>
+      {error && <p className="download-status" role="status">{error}</p>}
+    </>
+  );
+}
+
 function DownloadButton({ download }: { download: NonNullable<Album["download"]> }) {
   const [state, setState] = useState<"idle" | "preparing" | "started" | "failed">("idle");
-  const label = download.albums > 1 ? `Download (${download.albums} albums)` : "Download";
+  const label = download.albums > 1 ? `Download Zip (${download.albums})` : "Download Zip";
 
   async function start() {
     setState("preparing");
@@ -121,9 +182,19 @@ function DownloadButton({ download }: { download: NonNullable<Album["download"]>
         {state === "preparing" ? "Preparing…" : label}
       </button>
       <p className="download-status" role="status">
-        {state === "started" && "Your zip is on its way. Large albums can take a moment to start."}
+        {state === "started" && "Your zip download is starting. Large files can take a moment."}
         {state === "failed" && "TorBox couldn't prepare the download. Try again in a minute."}
       </p>
     </>
   );
+}
+
+function formatClock(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const hrs = Math.floor(whole / 3600);
+  const mins = Math.floor((whole % 3600) / 60);
+  const secs = whole % 60;
+  return hrs > 0
+    ? `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+    : `${mins}:${String(secs).padStart(2, "0")}`;
 }

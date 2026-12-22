@@ -1,12 +1,14 @@
 import type { Album, AlbumVersion, SavedEasynewsTrack, Source, Track } from "../shared/types";
 import type { TorboxFile, TorboxItem } from "./torbox";
 
-const PLAYABLE = new Set(["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"]);
+const PLAYABLE = new Set(["mp3", "flac", "m4a", "m4b", "aac", "ogg", "opus", "wav"]);
 const UNPLAYABLE = new Set(["wma", "ape", "wv", "aiff", "aif", "dsf", "dff"]);
+const AUDIOBOOK_RE = /\b(?:audiobook|audio\s*book|unabridged|abridged|narrated\s+by|read\s+by|audible)\b/i;
 const QUALITY_RANK: Record<string, number> = {
   FLAC: 100,
   ALAC: 95,
   WAV: 90,
+  M4B: 80,
   OPUS: 75,
   M4A: 70,
   AAC: 70,
@@ -196,14 +198,19 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, 
   );
 
   const cover = folder.images.find((file) => COVER_NAME.test(file.name.split("/").at(-1)!)) ?? folder.images[0];
+  const isAudiobook =
+    folder.audio.some((entry) => entry.ext === "m4b") ||
+    AUDIOBOOK_RE.test(item.name) ||
+    AUDIOBOOK_RE.test(key);
   return {
     id: `${source}-${item.id}-${key}`,
     ...info,
     artUrls: cover ? [url(cover)] : [],
     tracks,
     download: { url: `/api/downloads/${source}/${item.id}`, albums: siblings },
-    needsLookup: info.artist !== null,
+    needsLookup: !isAudiobook && info.artist !== null,
     edited: false,
+    kind: isAudiobook ? "audiobook" : "music",
   };
 }
 
