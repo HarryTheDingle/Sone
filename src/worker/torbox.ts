@@ -86,10 +86,24 @@ export async function listItems(env: TorboxEnv, source: Source, fresh: boolean):
 
 /** Returns a temporary link to the file, which must be opened within about three hours. */
 export async function fileLink(env: TorboxEnv, source: Source, itemId: string, fileId: string): Promise<string> {
+  return requestLink(env, source, itemId, { file_id: fileId });
+}
+
+/** Returns a temporary link to a zip of everything in the item. */
+export async function zipLink(env: TorboxEnv, source: Source, itemId: string): Promise<string> {
+  return requestLink(env, source, itemId, { zip_link: "true" });
+}
+
+async function requestLink(
+  env: TorboxEnv,
+  source: Source,
+  itemId: string,
+  params: Record<string, string>,
+): Promise<string> {
   const link = await call<string>(env, `${source}/requestdl`, {
     token: env.TORBOX_API_KEY ?? "",
     [ID_PARAM[source]]: itemId,
-    file_id: fileId,
+    ...params,
   });
   if (!link) throw new TorboxError("ITEM_NOT_FOUND");
   return link;

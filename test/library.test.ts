@@ -53,6 +53,7 @@ describe("buildAlbums", () => {
   it("splits a discography into its albums", () => {
     const albums = buildAlbums("torrents", [item(["A/2001 - X/01 a.flac", "A/1999 - Y/01 b.flac"])]);
     expect(sortAlbums(albums).map((a) => [a.artist, a.title])).toEqual([["A", "Y"], ["A", "X"]]);
+    expect(albums.map((a) => a.download)).toEqual(Array(2).fill({ url: "/api/downloads/torrents/7", albums: 2 }));
   });
 
   it("ignores videos, unfinished items and items without files", () => {

@@ -29,8 +29,10 @@ interface Folder {
 export function buildAlbums(source: Source, items: TorboxItem[]): Album[] {
   return items
     .filter((item) => item.download_finished && item.download_present)
-    .flatMap((item) => [...foldersOf(item)].map(([key, folder]) => toAlbum(source, item, key, folder)))
-    .filter((album) => album !== null);
+    .flatMap((item) => {
+      const folders = [...foldersOf(item)].filter(([, folder]) => folder.audio.length > 0);
+      return folders.map(([key, folder]) => toAlbum(source, item, key, folder, folders.length));
+    });
 }
 
 export function sortAlbums(albums: Album[]): Album[] {
@@ -66,8 +68,7 @@ function foldersOf(item: TorboxItem): Map<string, Folder> {
   return folders;
 }
 
-function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder): Album | null {
-  if (folder.audio.length === 0) return null;
+function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, siblings: number): Album {
   const names = folder.path.length > 0 ? folder.path : [item.name.replace(/\.[a-z0-9]{2,4}$/i, "")];
   const info = parseAlbumName(names.at(-1)!, names.at(-2));
   const url = (file: TorboxFile) => `/api/files/${source}/${item.id}/${file.id}`;
@@ -96,6 +97,7 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder):
     ...info,
     artUrl: cover ? url(cover) : null,
     tracks,
+    download: { url: `/api/downloads/${source}/${item.id}`, albums: siblings },
   };
 }
 

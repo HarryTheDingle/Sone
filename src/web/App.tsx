@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Album, Library } from "../shared/types";
-import { PauseIcon, PlayIcon } from "./icons";
+import { DownloadIcon, PauseIcon, PlayIcon } from "./icons";
 import { PlayerBar } from "./PlayerBar";
 import { Sleeve } from "./Sleeve";
 import { usePlayer, type Player } from "./usePlayer";
@@ -79,12 +79,15 @@ function AlbumPage({ album, player }: { album: Album; player: Player }) {
           {album.artist ?? "Unknown artist"}
           {album.year && <span> {album.year}</span>}
         </p>
-        {first && (
-          <button className="primary" onClick={() => (isCurrent ? player.toggle() : player.play(album, first))}>
-            {isPlaying ? <PauseIcon /> : <PlayIcon />}
-            {isPlaying ? "Pause" : isCurrent ? "Resume" : "Play album"}
-          </button>
-        )}
+        <div className="album-actions">
+          {first && (
+            <button className="primary" onClick={() => (isCurrent ? player.toggle() : player.play(album, first))}>
+              {isPlaying ? <PauseIcon /> : <PlayIcon />}
+              {isPlaying ? "Pause" : isCurrent ? "Resume" : "Play album"}
+            </button>
+          )}
+          <DownloadButton download={album.download} />
+        </div>
         <ol className="tracks">
           {album.tracks.map((track, index) => (
             <li key={track.id}>
@@ -106,6 +109,37 @@ function AlbumPage({ album, player }: { album: Album; player: Player }) {
         </ol>
       </div>
     </article>
+  );
+}
+
+function DownloadButton({ download }: { download: Album["download"] }) {
+  const [state, setState] = useState<"idle" | "preparing" | "started" | "failed">("idle");
+  const label = download.albums > 1 ? `Download all ${download.albums} albums saved together` : "Download album";
+
+  async function start() {
+    setState("preparing");
+    try {
+      const response = await fetch(download.url);
+      const { url } = (await response.json()) as { url?: string };
+      if (!response.ok || !url) throw new Error("No download link");
+      location.assign(url);
+      setState("started");
+    } catch {
+      setState("failed");
+    }
+  }
+
+  return (
+    <>
+      <button className="secondary" onClick={start} disabled={state === "preparing"}>
+        <DownloadIcon />
+        {state === "preparing" ? "Preparing download…" : label}
+      </button>
+      <p className="download-status" role="status">
+        {state === "started" && "Your zip is on its way. Large albums can take a moment to start."}
+        {state === "failed" && "TorBox couldn't prepare the download. Try again in a minute."}
+      </p>
+    </>
   );
 }
 

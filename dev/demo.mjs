@@ -53,7 +53,13 @@ createServer((request, response) => {
   if (url.pathname === "/v1/api/torrents/mylist") return reply(items);
   if (url.pathname.endsWith("/mylist")) return reply([]);
   if (url.pathname.endsWith("/requestdl")) {
+    if (url.searchParams.has("zip_link")) return reply(`${origin}/album.zip`);
     return reply(`${origin}/file/${url.searchParams.get("torrent_id")}/${url.searchParams.get("file_id")}`);
+  }
+  if (url.pathname === "/album.zip") {
+    // An empty but valid zip.
+    const zip = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(18)]);
+    return response.writeHead(200, { "Content-Type": "application/zip" }).end(zip);
   }
   const [, id, file] = url.pathname.match(/^\/file\/(\d+)\/(\d+)$/) ?? [];
   if (!id) return response.writeHead(404).end();

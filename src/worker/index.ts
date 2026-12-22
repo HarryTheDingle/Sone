@@ -1,7 +1,7 @@
 import type { Library, Source } from "../shared/types";
 import { authenticate, type AuthEnv } from "./auth";
 import { buildAlbums, sortAlbums } from "./library";
-import { fileLink, listItems, TorboxError, type TorboxEnv } from "./torbox";
+import { fileLink, listItems, TorboxError, zipLink, type TorboxEnv } from "./torbox";
 
 export interface Env extends AuthEnv, TorboxEnv {
   ASSETS: Pick<Fetcher, "fetch">;
@@ -9,6 +9,7 @@ export interface Env extends AuthEnv, TorboxEnv {
 
 const SOURCES: Source[] = ["torrents", "webdl"];
 const FILE_ROUTE = /^\/api\/files\/(torrents|webdl)\/(\d+)\/(\d+)$/;
+const DOWNLOAD_ROUTE = /^\/api\/downloads\/(torrents|webdl)\/(\d+)$/;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -30,6 +31,8 @@ export default {
       }
       const file = url.pathname.match(FILE_ROUTE);
       if (file) return await redirectToFile(env, file[1] as Source, file[2]!, file[3]!);
+      const download = url.pathname.match(DOWNLOAD_ROUTE);
+      if (download) return json({ url: await zipLink(env, download[1] as Source, download[2]!) });
     } catch (error) {
       if (error instanceof TorboxError) {
         console.error("TorBox request failed", error.code);
