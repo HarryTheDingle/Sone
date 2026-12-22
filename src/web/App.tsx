@@ -28,13 +28,13 @@ export function App() {
   const { albums, error, loading, reload, scope, setScope } = useLibrary();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const songs = useMemo(() => songsById(albums ?? []), [albums]);
-  const livePlayer = usePlayer();
-  useListening(livePlayer);
-  const player = withLatestNames(livePlayer, songs);
-  useMediaSession(player);
-  const route = useRoute();
   const { message, say } = useMessage();
   const personal = usePersonal(say);
+  const livePlayer = usePlayer();
+  const player = withLatestNames(livePlayer, songs);
+  useListening(player, personal.saveBookProgress);
+  useMediaSession(player);
+  const route = useRoute();
   const [menuSong, setMenuSong] = useState<Song | null>(null);
 
   useEffect(() => {
@@ -204,11 +204,12 @@ function Page({ route, albums, songs, player, say, profile, scope, onScopeChange
       </>
     );
   }
+  const musicAlbums = albums.filter((album) => album.kind !== "audiobook");
   if (route.page === "artists") {
     return (
       <>
         <LibraryTabs page="artists" />
-        <ArtistList artists={artistsOf(albums)} albums={albums} />
+        <ArtistList artists={artistsOf(musicAlbums)} albums={musicAlbums} />
       </>
     );
   }
@@ -217,7 +218,7 @@ function Page({ route, albums, songs, player, say, profile, scope, onScopeChange
   return (
     <>
       <LibraryTabs page="albums" />
-      <AlbumGrid albums={albums} playingId={playingId} player={player} />
+      <AlbumGrid albums={musicAlbums} playingId={playingId} player={player} />
     </>
   );
 }

@@ -12,6 +12,8 @@ export interface AlbumDetails {
   artPending: boolean;
   /** Corrected titles by track id. */
   trackTitles: Record<string, string>;
+  /** Optional manual classification override so users can fix Music vs Audiobook. */
+  mediaKind?: "music" | "audiobook";
 }
 
 /** Applies details to an album as built from its files. */
@@ -26,5 +28,6 @@ export function applyDetails(album: Album, details: AlbumDetails): Album {
     tracks: album.tracks.map((track) => ({ ...track, title: details.trackTitles[track.id] ?? track.title })),
     needsLookup: details.artPending,
     edited: details.kind === "edit",
+    kind: details.mediaKind ?? album.kind,
   };
 }

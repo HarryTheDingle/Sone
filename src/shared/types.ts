@@ -1,5 +1,10 @@
 export type Source = "torrents" | "webdl" | "usenet";
 
+export interface Chapter {
+  title: string;
+  startTime: number;
+}
+
 export interface Track {
   id: string;
   title: string;

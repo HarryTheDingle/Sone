@@ -16,6 +16,9 @@ export class ListenerStore extends DurableObject {
       "CREATE TABLE IF NOT EXISTS plays (id TEXT PRIMARY KEY, track_id TEXT NOT NULL, seconds INTEGER NOT NULL, played_at INTEGER NOT NULL)",
     );
     this.sql.exec("CREATE TABLE IF NOT EXISTS wishlist (id TEXT PRIMARY KEY, album TEXT NOT NULL, added_at INTEGER NOT NULL)");
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS book_progress (album_id TEXT PRIMARY KEY, track_id TEXT NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, updated_at INTEGER NOT NULL)",
+    );
     this.sql.exec("CREATE INDEX IF NOT EXISTS plays_by_time ON plays (played_at)");
   }
 
@@ -23,11 +26,36 @@ export class ListenerStore extends DurableObject {
     const favourites = this.sql.exec<{ track_id: string }>("SELECT track_id FROM favourites ORDER BY added_at DESC, rowid DESC");
     const playlists = this.sql.exec<PlaylistRow>("SELECT id, name, track_ids FROM playlists ORDER BY created_at DESC, rowid DESC");
     const wishlist = this.sql.exec<{ album: string }>("SELECT album FROM wishlist ORDER BY added_at DESC, rowid DESC");
+    const progressRows = this.sql.exec<ProgressRow>(
+      "SELECT album_id, track_id, position, duration, updated_at FROM book_progress ORDER BY updated_at DESC",
+    );
+    const bookProgress: Record<string, import("../shared/personal").BookProgress> = {};
+    for (const row of progressRows) {
+      bookProgress[row.album_id] = {
+        albumId: row.album_id,
+        trackId: row.track_id,
+        time: row.position,
+        duration: row.duration,
+        updatedAt: row.updated_at,
+      };
+    }
     return {
       favourites: [...favourites].map((row) => row.track_id),
       playlists: [...playlists].map(toPlaylist),
       wishlist: [...wishlist].map((row) => JSON.parse(row.album) as CatalogAlbum),
+      bookProgress,
     };
+  }
+
+  saveBookProgress(albumId: string, trackId: string, position: number, duration: number): void {
+    this.sql.exec(
+      "INSERT INTO book_progress VALUES (?, ?, ?, ?, ?) ON CONFLICT (album_id) DO UPDATE SET track_id = excluded.track_id, position = excluded.position, duration = excluded.duration, updated_at = excluded.updated_at",
+      albumId,
+      trackId,
+      position,
+      duration,
+      Date.now(),
+    );
   }
 
   setFavourite(trackId: string, favourite: boolean): void {
@@ -101,6 +129,7 @@ export class ListenerStore extends DurableObject {
 }
 
 type PlaylistRow = { id: string; name: string; track_ids: string };
+type ProgressRow = { album_id: string; track_id: string; position: number; duration: number; updated_at: number };
 
 function toPlaylist(row: PlaylistRow): Playlist {
   return { id: row.id, name: row.name, trackIds: JSON.parse(row.track_ids) as string[] };

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import type { Personal, Playlist } from "../shared/personal";
+import type { BookProgress, Personal, Playlist } from "../shared/personal";
 import type { CatalogAlbum } from "../shared/types";
+import { getBookProgress as getLocalBookProgress, saveBookProgress as saveLocalBookProgress } from "./offline";
 import { messageFrom, request } from "./useLibrary";
 import type { Song } from "./useQueue";
 
@@ -9,8 +10,11 @@ export interface PersonalMusic {
   favourites: string[] | null;
   playlists: Playlist[] | null;
   wishlist: CatalogAlbum[] | null;
+  bookProgress: Record<string, BookProgress>;
   error: string | null;
   reload(): void;
+  getBookProgress(albumId: string): BookProgress | null;
+  saveBookProgress(albumId: string, trackId: string, time: number, duration: number): void;
   toggleFavourite(song: Song): void;
   toggleWish(album: CatalogAlbum): void;
   addToPlaylist(playlist: Playlist, song: Song): Promise<void>;
@@ -59,12 +63,55 @@ export function usePersonal(say: (message: string) => void): PersonalMusic {
     }
   }
 
+  const bookProgress = personal?.bookProgress ?? {};
+
+  const getBookProgress = useCallback(
+    (albumId: string): BookProgress | null => {
+      const remote = bookProgress[albumId] ?? null;
+      const local = getLocalBookProgress(albumId);
+      if (remote && local) {
+        return remote.updatedAt >= local.updatedAt
+          ? remote
+          : { albumId, trackId: local.trackId, time: local.time, duration: remote.duration, updatedAt: local.updatedAt };
+      }
+      if (remote) return remote;
+      if (local) return { albumId, trackId: local.trackId, time: local.time, duration: 0, updatedAt: local.updatedAt };
+      return null;
+    },
+    [bookProgress],
+  );
+
+  const saveBookProgress = useCallback((albumId: string, trackId: string, time: number, duration: number) => {
+    saveLocalBookProgress(albumId, trackId, time);
+    const updatedAt = Date.now();
+    setPersonal((now) =>
+      now
+        ? {
+            ...now,
+            bookProgress: {
+              ...(now.bookProgress ?? {}),
+              [albumId]: { albumId, trackId, time, duration, updatedAt },
+            },
+          }
+        : now,
+    );
+    void fetch("/api/me/progress", {
+      method: "PUT",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ albumId, trackId, time, duration }),
+    }).catch(() => {});
+  }, []);
+
   return {
     favourites: personal?.favourites ?? null,
     playlists: personal?.playlists ?? null,
     wishlist: personal?.wishlist ?? null,
+    bookProgress,
     error,
     reload: () => void load(),
+    getBookProgress,
+    saveBookProgress,
     async toggleFavourite({ track }) {
       const adding = !personal?.favourites.includes(track.id);
       const apply = (add: boolean) =>

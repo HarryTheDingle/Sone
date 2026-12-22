@@ -46,17 +46,23 @@ export async function saveEdit(env: AlbumsEnv, input: Record<string, unknown>): 
     throw new BadRequest("The year needs four digits.");
   }
   const titles = Object.entries(fields(input.trackTitles));
+  const rawMediaKind = input.mediaKind;
+  if (rawMediaKind !== undefined && rawMediaKind !== "music" && rawMediaKind !== "audiobook") {
+    throw new BadRequest("Invalid type.");
+  }
 
   const saved = await store(env).get(id);
   const sameNames = saved !== null && saved.title === title && saved.artist === artist;
+  const mediaKind = rawMediaKind ?? saved?.mediaKind;
   const details: AlbumDetails = {
     kind: "edit",
     title,
     artist,
     year: year as number | null,
     artUrl: sameNames ? saved.artUrl : null,
-    artPending: sameNames ? saved.artPending : artist !== null,
+    artPending: sameNames ? saved.artPending : mediaKind !== "audiobook" && artist !== null,
     trackTitles: Object.fromEntries(titles.map(([trackId, value]) => [trackId, text(value, "track title")])),
+    ...(mediaKind ? { mediaKind } : {}),
   };
   await store(env).save(id, details);
   return details;

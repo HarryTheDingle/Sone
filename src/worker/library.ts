@@ -3,7 +3,10 @@ import type { TorboxFile, TorboxItem } from "./torbox";
 
 const PLAYABLE = new Set(["mp3", "flac", "m4a", "m4b", "aac", "ogg", "opus", "wav"]);
 const UNPLAYABLE = new Set(["wma", "ape", "wv", "aiff", "aif", "dsf", "dff"]);
-const AUDIOBOOK_RE = /\b(?:audiobook|audio\s*book|unabridged|abridged|narrated\s+by|read\s+by|audible)\b/i;
+const AUDIOBOOK_RE =
+  /\b(?:audiobook|audio\s*book|unabridged|abridged|narrated\s+by|read\s+by|audible|blackstone\s+audio|tantor|podium\s+audio|brilliance\s+audio|recorded\s+books|penguin\s+audio|harper\s*audio)\b/i;
+const CHAPTER_TRACK_RE =
+  /\b(?:chapter|chap|ch\.?|part|pt\.?|prologue|epilogue|intro(?:duction)?|opening\s+credits|closing\s+credits)\s*\d*\b/i;
 const QUALITY_RANK: Record<string, number> = {
   FLAC: 100,
   ALAC: 95,
@@ -198,10 +201,13 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, 
   );
 
   const cover = folder.images.find((file) => COVER_NAME.test(file.name.split("/").at(-1)!)) ?? folder.images[0];
+  const chapterMatches = folder.audio.filter((entry) => CHAPTER_TRACK_RE.test(entry.base)).length;
+  const looksLikeChapters = folder.audio.length >= 3 && chapterMatches >= Math.ceil(folder.audio.length * 0.5);
   const isAudiobook =
     folder.audio.some((entry) => entry.ext === "m4b") ||
     AUDIOBOOK_RE.test(item.name) ||
-    AUDIOBOOK_RE.test(key);
+    AUDIOBOOK_RE.test(key) ||
+    looksLikeChapters;
   return {
     id: `${source}-${item.id}-${key}`,
     ...info,

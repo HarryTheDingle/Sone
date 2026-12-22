@@ -37,6 +37,7 @@ import { BadRequest, readBody } from "./input";
 import { cleanSearchQuery, isVariousArtists, searchKnaben, type KnabenEnv } from "./knaben";
 import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./library";
 import { listener, type ListenerEnv } from "./listener";
+import { extractChaptersFromUrl } from "./m4bChapters";
 import { getAlbumDetail, getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
 import {
   checkCachedTorrents,
@@ -58,6 +59,7 @@ export interface Env extends AuthEnv, TorboxEnv, AlbumsEnv, ListenerEnv, KnabenE
 
 const SOURCES: Source[] = ["torrents", "webdl", "usenet"];
 const FILE_ROUTE = /^\/api\/files\/(torrents|webdl|usenet)\/(\d+)\/(\d+)$/;
+const CHAPTERS_ROUTE = /^\/api\/chapters\/(torrents|webdl|usenet)\/(\d+)\/(\d+)$/;
 const DOWNLOAD_ROUTE = /^\/api\/downloads\/(torrents|webdl|usenet)\/(\d+)$/;
 const FREE_ALBUM_ROUTE = /^\/api\/free\/(archive|jamendo)\/([\w.-]+)$/;
 const DISCOVER_ARTIST_ROUTE = /^\/api\/discover\/artists\/([^/]+)$/;
@@ -139,6 +141,12 @@ export default {
 
       const file = url.pathname.match(FILE_ROUTE);
       if (file) return await redirectToFile(env, file[1] as Source, file[2]!, file[3]!);
+      const chaptersMatch = url.pathname.match(CHAPTERS_ROUTE);
+      if (chaptersMatch) {
+        const link = await fileLink(env, chaptersMatch[1] as Source, chaptersMatch[2]!, chaptersMatch[3]!);
+        const chapters = await extractChaptersFromUrl(link).catch(() => []);
+        return json({ chapters });
+      }
       const download = url.pathname.match(DOWNLOAD_ROUTE);
       if (download) return json({ url: await zipLink(env, download[1] as Source, download[2]!) });
     } catch (error) {

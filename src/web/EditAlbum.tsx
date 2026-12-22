@@ -28,6 +28,7 @@ export function EditAlbum({ album, onDone }: { album: Album; onDone(changed: boo
         title: value("title"),
         artist: value("artist") || null,
         year: value("year") ? Number(value("year")) : null,
+        mediaKind: value("mediaKind") === "audiobook" ? "audiobook" : "music",
         trackTitles: Object.fromEntries(album.tracks.map((track) => [track.id, value(track.id)])),
       }),
     );
@@ -39,11 +40,18 @@ export function EditAlbum({ album, onDone }: { album: Album; onDone(changed: boo
     <form className="edit" onSubmit={save}>
       <h1>Edit details</h1>
       <label>
-        Album
+        Type
+        <select name="mediaKind" defaultValue={album.kind === "audiobook" ? "audiobook" : "music"}>
+          <option value="music">Music Album</option>
+          <option value="audiobook">Audiobook</option>
+        </select>
+      </label>
+      <label>
+        Title
         <input name="title" defaultValue={album.title} required maxLength={500} />
       </label>
       <label>
-        Artist
+        Artist / Author
         <input name="artist" defaultValue={album.artist ?? ""} maxLength={500} />
       </label>
       <label className="edit-year">

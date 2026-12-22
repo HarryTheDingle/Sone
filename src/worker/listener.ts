@@ -8,7 +8,7 @@ export interface ListenerEnv {
   LISTENERS: DurableObjectNamespace<ListenerStore>;
 }
 
-const ROUTE = /^\/api\/me(?:\/(favourites|playlists|plays|stats|wishlist)(?:\/([\w.-]+)(\/tracks)?)?)?$/;
+const ROUTE = /^\/api\/me(?:\/(favourites|playlists|plays|stats|wishlist|progress)(?:\/([\w.-]+)(\/tracks)?)?)?$/;
 const TRACK_ID = /^(?:(?:torrents|webdl|usenet)-\d+-\d+|(?:archive|jamendo)-[\w.-]{1,150}-\d+|easynews-[\w.-]{1,150})$/;
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 const MAX_SONGS = 5000;
@@ -64,6 +64,18 @@ export async function listener(request: Request, url: URL, env: ListenerEnv, ema
         throw new BadRequest("Unexpected request.");
       }
       await store.savePlay(id, trackId(track), Math.round(seconds));
+      return null;
+    }
+    case "PUT progress": {
+      const body = await readBody(request);
+      const albumId = text(body.albumId, "albumId");
+      const track = trackId(body.trackId);
+      const time = Number(body.time);
+      const duration = Number(body.duration ?? 0);
+      if (!Number.isFinite(time) || time < 0 || !Number.isFinite(duration) || duration < 0) {
+        throw new BadRequest("Unexpected request.");
+      }
+      await store.saveBookProgress(albumId, track, time, duration);
       return null;
     }
   }

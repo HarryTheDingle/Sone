@@ -15,10 +15,15 @@ interface Listen {
   counts: boolean;
 }
 
-/** Records how long each song is listened to, for the person's stats. */
-export function useListening({ playId, track, time, duration, playing }: Player) {
+/** Records how long each song is listened to, and syncs audiobook resume positions per profile. */
+export function useListening(
+  { playId, album, track, time, duration, playing }: Player,
+  onBookProgress?: (albumId: string, trackId: string, time: number, duration: number) => void,
+) {
   const listen = useRef<Listen | null>(null);
   const lastTime = useRef(0);
+  const lastProgressSync = useRef<{ key: string; at: number; time: number }>({ key: "", at: 0, time: 0 });
+  const latestBook = useRef<{ albumId: string; trackId: string; time: number; duration: number } | null>(null);
 
   useEffect(() => {
     if (!track) return;
@@ -35,17 +40,38 @@ export function useListening({ playId, track, time, duration, playing }: Player)
       now.counts = true;
       save(now);
     }
-  }, [playId, track, time, duration]);
+
+    if (album?.kind === "audiobook" && time >= 2) {
+      latestBook.current = { albumId: album.id, trackId: track.id, time, duration };
+      const key = `${album.id}:${track.id}`;
+      const nowMs = Date.now();
+      const prev = lastProgressSync.current;
+      if (prev.key !== key || nowMs - prev.at >= 12_000 || Math.abs(time - prev.time) >= 15) {
+        lastProgressSync.current = { key, at: nowMs, time };
+        onBookProgress?.(album.id, track.id, time, duration);
+      }
+    } else if (!album || album.kind !== "audiobook") {
+      latestBook.current = null;
+    }
+  }, [playId, album, track, time, duration, onBookProgress]);
 
   useEffect(() => {
-    if (!playing) save(listen.current);
-  }, [playing]);
+    if (!playing) {
+      save(listen.current);
+      const b = latestBook.current;
+      if (b) onBookProgress?.(b.albumId, b.trackId, b.time, b.duration);
+    }
+  }, [playing, onBookProgress]);
 
   useEffect(() => {
-    const leave = () => save(listen.current);
+    const leave = () => {
+      save(listen.current);
+      const b = latestBook.current;
+      if (b) onBookProgress?.(b.albumId, b.trackId, b.time, b.duration);
+    };
     addEventListener("pagehide", leave);
     return () => removeEventListener("pagehide", leave);
-  }, []);
+  }, [onBookProgress]);
 }
 
 function save(listen: Listen | null) {

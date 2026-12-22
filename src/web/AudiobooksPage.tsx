@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AddDownloadResult, Album, CatalogBook, EasynewsRelease, TorrentRelease } from "../shared/types";
 import { PlayIcon } from "./icons";
-import { getBookProgress, getOfflineAlbumIds, removeAlbumOffline } from "./offline";
+import { getOfflineAlbumIds, removeAlbumOffline } from "./offline";
 import { Sleeve } from "./Sleeve";
+import { formatTime } from "./useChapters";
 import { messageFrom, request } from "./useLibrary";
+import { useShared } from "./usePersonal";
 import type { Player } from "./usePlayer";
 import { albumLink, searchLink } from "./useRoute";
 
@@ -163,6 +165,7 @@ interface Props {
 }
 
 export function AudiobooksPage({ albums, player, say }: Props) {
+  const { personal } = useShared();
   const audiobooks = useMemo(() => albums.filter((a) => a.kind === "audiobook"), [albums]);
   const [offlineIds, setOfflineIds] = useState<Set<string>>(() => getOfflineAlbumIds());
   const offlineAlbums = useMemo(() => albums.filter((a) => offlineIds.has(a.id)), [albums, offlineIds]);
@@ -171,7 +174,7 @@ export function AudiobooksPage({ albums, player, say }: Props) {
     event.preventDefault();
     event.stopPropagation();
     const queue = book.tracks.map((track) => ({ album: book, track }));
-    const progress = getBookProgress(book.id);
+    const progress = personal.getBookProgress(book.id);
     const resumeSong = (progress && queue.find((s) => s.track.id === progress.trackId)) ?? queue.find((s) => s.track.playable);
     if (resumeSong) {
       player.play(queue, resumeSong, albumLink(book.id), progress?.trackId === resumeSong.track.id ? progress.time : 0);
@@ -202,12 +205,18 @@ export function AudiobooksPage({ albums, player, say }: Props) {
           <ul className="shelf">
             {audiobooks.map((book) => {
               const isOffline = offlineIds.has(book.id);
+              const prog = personal.getBookProgress(book.id);
+              const pct = prog && prog.duration > 0 ? Math.min(100, Math.round((prog.time / prog.duration) * 100)) : 0;
               return (
                 <li key={book.id} className="card">
                   <a href={albumLink(book.id)} aria-current={player.album?.id === book.id || undefined}>
                     <div className="card-art">
                       <Sleeve album={book} />
-                      {isOffline && <span className="card-badge">Offline</span>}
+                      {isOffline ? (
+                        <span className="card-badge">Offline</span>
+                      ) : prog && prog.time > 0 ? (
+                        <span className="card-badge">{formatTime(prog.time)}</span>
+                      ) : null}
                       <button
                         type="button"
                         className="fab-play"
@@ -219,6 +228,11 @@ export function AudiobooksPage({ albums, player, say }: Props) {
                     </div>
                     <strong>{book.title}</strong>
                     <span>{book.artist ?? "Audiobook"}</span>
+                    {pct > 0 && (
+                      <div className="progress-track" aria-hidden="true">
+                        <div className="progress-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                    )}
                   </a>
                 </li>
               );

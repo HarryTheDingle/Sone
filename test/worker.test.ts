@@ -488,8 +488,21 @@ describe("personal music", () => {
   it("keeps each person's music apart, whatever the case of their email", async () => {
     await call("PUT", "/favourites/torrents-1-0");
     await call("POST", "/playlists", { name: "Mine", trackIds: [] });
-    expect((await call("GET", "", undefined, "dad@example.com")).body).toEqual({ favourites: [], playlists: [], wishlist: [] });
-    expect((await call("GET", "", undefined, "Me@Example.com")).body.favourites).toEqual(["torrents-1-0"]);
+    await call("PUT", "/progress", { albumId: "torrents-1-Book", trackId: "torrents-1-0", time: 420, duration: 3600 });
+    expect((await call("GET", "", undefined, "dad@example.com")).body).toEqual({
+      favourites: [],
+      playlists: [],
+      wishlist: [],
+      bookProgress: {},
+    });
+    const mine = (await call("GET", "", undefined, "Me@Example.com")).body;
+    expect(mine.favourites).toEqual(["torrents-1-0"]);
+    expect(mine.bookProgress["torrents-1-Book"]).toMatchObject({
+      albumId: "torrents-1-Book",
+      trackId: "torrents-1-0",
+      time: 420,
+      duration: 3600,
+    });
   });
 
   it("adds and removes favourites, newest first", async () => {
