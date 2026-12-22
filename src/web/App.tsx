@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Album } from "../shared/types";
+import type { Album, UserProfile } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
 import { AudiobooksPage } from "./AudiobooksPage";
 import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, ownedLookup, UnifiedSearchPage } from "./DiscoverPage";
@@ -8,13 +8,14 @@ import { HomePage } from "./HomePage";
 import { BackIcon, ForwardIcon, RefreshIcon, SearchIcon } from "./icons";
 import { PlayerBar } from "./PlayerBar";
 import { FavouritesPage, PlaylistPage, PlaylistsPage, type SongsById } from "./Playlists";
+import { ProfilePage } from "./ProfilePage";
 import { QueuePage } from "./QueuePage";
 import { artistsOf, search as searchLibrary } from "./search";
 import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs } from "./Shelf";
 import { Sidebar } from "./Sidebar";
 import { SongMenu } from "./SongMenu";
 import { StatsPage } from "./StatsPage";
-import { useLibrary } from "./useLibrary";
+import { request, useLibrary, type LibraryScope } from "./useLibrary";
 import { useListening } from "./useListening";
 import { PersonalContext, usePersonal } from "./usePersonal";
 import { usePlayer, type Player } from "./usePlayer";
@@ -23,7 +24,8 @@ import { WishlistPage } from "./WishlistPage";
 import { searchLink, useRoute, type Route } from "./useRoute";
 
 export function App() {
-  const { albums, error, loading, reload } = useLibrary();
+  const { albums, error, loading, reload, scope, setScope } = useLibrary();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const songs = useMemo(() => songsById(albums ?? []), [albums]);
   const livePlayer = usePlayer();
   useListening(livePlayer);
@@ -32,6 +34,13 @@ export function App() {
   const { message, say } = useMessage();
   const personal = usePersonal(say);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
+
+  useEffect(() => {
+    void request<UserProfile>("/api/profile")
+      .then(setProfile)
+      .catch(() => {});
+  }, []);
+
   const isDiscover = [
     "discover",
     "discover-artist",
@@ -41,6 +50,7 @@ export function App() {
     "wishlist",
     "free",
     "free-album",
+    "profile",
   ].includes(route.page);
 
   return (
@@ -59,16 +69,29 @@ export function App() {
                 </button>
               </div>
               <SearchBox route={route} />
-              <button
-                type="button"
-                className="sync-btn"
-                onClick={() => reload(true)}
-                disabled={loading}
-                title="Refresh TorBox library"
-              >
-                <RefreshIcon />
-                <span>{loading ? "Syncing…" : "Sync"}</span>
-              </button>
+              <div className="topbar-actions">
+                <button
+                  type="button"
+                  className="sync-btn"
+                  onClick={() => reload(true)}
+                  disabled={loading}
+                  title="Refresh TorBox library"
+                >
+                  <RefreshIcon />
+                  <span>{loading ? "Syncing…" : "Sync"}</span>
+                </button>
+                {profile && (
+                  <a
+                    href="#profile"
+                    className="profile-pill"
+                    aria-current={route.page === "profile" ? "page" : undefined}
+                    title={`${profile.name} (${profile.email})`}
+                  >
+                    <span className="profile-avatar" aria-hidden="true">{profile.initials}</span>
+                    <span className="profile-name">{profile.name}</span>
+                  </a>
+                )}
+              </div>
             </header>
 
             <main>
@@ -88,6 +111,9 @@ export function App() {
                   songs={songs}
                   player={player}
                   say={say}
+                  profile={profile}
+                  scope={scope}
+                  onScopeChange={setScope}
                   onEdited={() => reload(false)}
                   onAdded={() => reload(true)}
                 />
@@ -109,14 +135,20 @@ interface PageProps {
   songs: SongsById;
   player: Player;
   say(message: string): void;
+  profile: UserProfile | null;
+  scope: LibraryScope;
+  onScopeChange(scope: LibraryScope): void;
   onEdited(): Promise<void>;
   onAdded(): Promise<void>;
 }
 
-function Page({ route, albums, songs, player, say, onEdited, onAdded }: PageProps) {
+function Page({ route, albums, songs, player, say, profile, scope, onScopeChange, onEdited, onAdded }: PageProps) {
   const playingId = player.album?.id;
   if (route.page === "home") {
     return <HomePage albums={albums} songs={songs} player={player} />;
+  }
+  if (route.page === "profile") {
+    return <ProfilePage profile={profile} albums={albums} scope={scope} onScopeChange={onScopeChange} />;
   }
   if (route.page === "audiobooks") {
     return <AudiobooksPage albums={albums} player={player} say={say} onAdded={onAdded} />;

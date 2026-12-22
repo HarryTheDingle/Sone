@@ -52,6 +52,12 @@ export interface CatalogBook {
   artUrl: string | null;
 }
 
+export interface UserProfile {
+  email: string;
+  name: string;
+  initials: string;
+}
+
 export interface Library {
   albums: Album[];
 }

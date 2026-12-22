@@ -9,21 +9,39 @@ import worker, { ListenerStore, type Env } from "../src/worker/index";
 const SITE = "https://music.example.com";
 const access = { ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com", ACCESS_AUD: "aud-1" };
 const saved = new Map<string, AlbumDetails>();
-const easynewsSaved = new Map<string, import("../src/shared/types").SavedEasynewsTrack>();
-const free = new Map<string, Album>();
-const library = {
-  all: async () => Object.fromEntries(saved),
-  get: async (id: string) => saved.get(id) ?? null,
-  save: async (id: string, details: AlbumDetails) => void saved.set(id, details),
-  remove: async (id: string) => void saved.delete(id),
-  listEasynewsTracks: async () => [...easynewsSaved.values()],
-  getEasynewsTrack: async (id: string) => easynewsSaved.get(id) ?? null,
-  saveEasynewsTrack: async (track: import("../src/shared/types").SavedEasynewsTrack) => void easynewsSaved.set(track.id, track),
-  removeEasynewsTrack: async (id: string) => void easynewsSaved.delete(id),
-  freeAlbums: async () => [...free.values()],
-  addFreeAlbum: async (album: Album) => void free.set(album.id, album),
-  removeFreeAlbum: async (id: string) => void free.delete(id),
-};
+const ownedItems = new Map<string, string>();
+const libraryStores = new Map<string, ReturnType<typeof createLibraryStore>>();
+
+function createLibraryStore(name: string) {
+  const details = name === "household" ? saved : new Map<string, AlbumDetails>();
+  const owners = name === "household" ? ownedItems : new Map<string, string>();
+  const easynewsSaved = new Map<string, import("../src/shared/types").SavedEasynewsTrack>();
+  const free = new Map<string, Album>();
+  return {
+    all: async () => Object.fromEntries(details),
+    get: async (id: string) => details.get(id) ?? null,
+    save: async (id: string, value: AlbumDetails) => void details.set(id, value),
+    remove: async (id: string) => void details.delete(id),
+    listEasynewsTracks: async () => [...easynewsSaved.values()],
+    getEasynewsTrack: async (id: string) => easynewsSaved.get(id) ?? null,
+    saveEasynewsTrack: async (track: import("../src/shared/types").SavedEasynewsTrack) => void easynewsSaved.set(track.id, track),
+    removeEasynewsTrack: async (id: string) => void easynewsSaved.delete(id),
+    freeAlbums: async () => [...free.values()],
+    addFreeAlbum: async (album: Album) => void free.set(album.id, album),
+    removeFreeAlbum: async (id: string) => void free.delete(id),
+    claimItem: async (itemKey: string, email: string) => void owners.set(itemKey, email.toLowerCase()),
+    getItemOwners: async () => Object.fromEntries(owners),
+  };
+}
+
+function libraryStore(name: string) {
+  const existing = libraryStores.get(name);
+  if (existing) return existing;
+  const created = createLibraryStore(name);
+  libraryStores.set(name, created);
+  return created;
+}
+
 /** Runs the real store on Node's SQLite, one per person as in production. */
 const listeners = new Map<string, ListenerStore>();
 function listenerStore(name: string): ListenerStore {
@@ -35,7 +53,7 @@ function listenerStore(name: string): ListenerStore {
 }
 const local: Env = {
   LISTENERS: { getByName: listenerStore } as never,
-  LIBRARY: { getByName: () => library } as never,
+  LIBRARY: { getByName: libraryStore } as never,
   DEV_USER_EMAIL: "me@example.com",
   TORBOX_API_KEY: "secret-key",
   ASSETS: { fetch: async () => new Response("page") },
@@ -48,9 +66,9 @@ beforeAll(async () => {
 afterEach(() => {
   vi.unstubAllGlobals();
   saved.clear();
-  easynewsSaved.clear();
+  ownedItems.clear();
+  libraryStores.clear();
   listeners.clear();
-  free.clear();
 });
 
 function torbox(reply: (url: URL) => unknown) {
@@ -576,7 +594,7 @@ describe("free music", () => {
   it("refuses anything outside the live music collection", async () => {
     torbox(() => ({ ...show, metadata: { ...show.metadata, collection: ["opensource_audio"] } }));
     expect((await call("free/archive/something", "PUT")).status).toBe(400);
-    expect(free.size).toBe(0);
+    expect(await libraryStore("profile:me@example.com").freeAlbums()).toHaveLength(0);
   });
 
   it("merges Jamendo results, and carries on when one site fails", async () => {
@@ -608,5 +626,89 @@ describe("free music", () => {
     ]);
     await wish("DELETE");
     expect(await mine()).toEqual([]);
+  });
+});
+
+describe("profiles", () => {
+  const alice: Env = { ...local, DEV_USER_EMAIL: "alice.smith@example.com" };
+  const bob: Env = { ...local, DEV_USER_EMAIL: "bob@example.com" };
+
+  it("returns profile metadata derived from the signed-in email", async () => {
+    const res = await worker.fetch(new Request("http://localhost/api/profile"), alice);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      email: "alice.smith@example.com",
+      name: "Alice Smith",
+      initials: "AS",
+    });
+  });
+
+  it("isolates saved Easynews tracks per email profile", async () => {
+    torbox(() => ({ success: true, data: [] }));
+    const targetToken = btoa("https://members.easynews.com/dl/abc.flac/song.flac")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const saveRes = await worker.fetch(
+      new Request("http://localhost/api/easynews/library", {
+        method: "POST",
+        headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "en-alice-1",
+          title: "Glory Box",
+          artist: "Portishead",
+          album: "Dummy",
+          filename: "01 Glory Box.flac",
+          format: "FLAC",
+          targetToken,
+        }),
+      }),
+      alice,
+    );
+    expect(saveRes.status).toBe(201);
+
+    const aliceLib = (await (await worker.fetch(new Request("http://localhost/api/library"), alice)).json()) as { albums: Album[] };
+    const bobLib = (await (await worker.fetch(new Request("http://localhost/api/library"), bob)).json()) as { albums: Album[] };
+    expect(aliceLib.albums).toHaveLength(1);
+    expect(aliceLib.albums[0]!.title).toBe("Dummy");
+    expect(bobLib.albums).toHaveLength(0);
+  });
+
+  it("splits TorBox additions by email and allows viewing all household items with scope=all", async () => {
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/api/torrents/createtorrent") {
+        return Response.json({ success: true, data: { torrent_id: 42 } });
+      }
+      if (url.pathname === "/v1/api/torrents/mylist") {
+        return Response.json({
+          success: true,
+          data: [
+            { id: 42, name: "Alice Artist - Alice Album", download_finished: true, download_present: true, files: [{ id: 0, name: "01 Track.mp3" }] },
+            { id: 99, name: "Shared Artist - Legacy Album", download_finished: true, download_present: true, files: [{ id: 0, name: "01 Track.mp3" }] },
+          ],
+        });
+      }
+      return Response.json({ success: true, data: [] });
+    });
+
+    const addRes = await worker.fetch(
+      new Request("http://localhost/api/torbox/add", {
+        method: "POST",
+        headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "torrent", magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }),
+      }),
+      alice,
+    );
+    expect(addRes.status).toBe(201);
+
+    const aliceLib = (await (await worker.fetch(new Request("http://localhost/api/library"), alice)).json()) as { albums: Album[] };
+    expect(aliceLib.albums.map((a) => a.title)).toEqual(["Alice Album", "Legacy Album"]);
+
+    const bobMine = (await (await worker.fetch(new Request("http://localhost/api/library"), bob)).json()) as { albums: Album[] };
+    expect(bobMine.albums.map((a) => a.title)).toEqual(["Legacy Album"]);
+
+    const bobAll = (await (await worker.fetch(new Request("http://localhost/api/library?scope=all"), bob)).json()) as { albums: Album[] };
+    expect(bobAll.albums.map((a) => a.title)).toEqual(["Alice Album", "Legacy Album"]);
   });
 });

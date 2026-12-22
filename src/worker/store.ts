@@ -11,6 +11,7 @@ export class LibraryStore extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS album_details (album_id TEXT PRIMARY KEY, details TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS easynews_tracks (track_id TEXT PRIMARY KEY, data TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS free_albums (album_id TEXT PRIMARY KEY, album TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS owned_items (item_key TEXT PRIMARY KEY, owner_email TEXT NOT NULL)");
   }
 
   all(): Record<string, AlbumDetails> {
@@ -64,5 +65,14 @@ export class LibraryStore extends DurableObject {
 
   removeEasynewsTrack(trackId: string): void {
     this.sql.exec("DELETE FROM easynews_tracks WHERE track_id = ?", trackId);
+  }
+
+  claimItem(itemKey: string, email: string): void {
+    this.sql.exec("INSERT OR REPLACE INTO owned_items VALUES (?, ?)", itemKey, email.toLowerCase());
+  }
+
+  getItemOwners(): Record<string, string> {
+    const rows = this.sql.exec<{ item_key: string; owner_email: string }>("SELECT item_key, owner_email FROM owned_items");
+    return Object.fromEntries([...rows].map((r) => [r.item_key, r.owner_email]));
   }
 }

@@ -9,7 +9,7 @@ export interface ListenerEnv {
 }
 
 const ROUTE = /^\/api\/me(?:\/(favourites|playlists|plays|stats|wishlist)(?:\/([\w.-]+)(\/tracks)?)?)?$/;
-const TRACK_ID = /^(?:(?:torrents|webdl|usenet)-\d+|(?:archive|jamendo)-[\w.-]{1,150})-\d+$/;
+const TRACK_ID = /^(?:(?:torrents|webdl|usenet)-\d+-\d+|(?:archive|jamendo)-[\w.-]{1,150}-\d+|easynews-[\w.-]{1,150})$/;
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/;
 const MAX_SONGS = 5000;
 const DAY = 24 * 60 * 60 * 1000;

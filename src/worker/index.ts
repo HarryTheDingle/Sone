@@ -9,8 +9,9 @@ import type {
   SavedEasynewsTrack,
   SaveEasynewsRequest,
   Source,
+  UserProfile,
 } from "../shared/types";
-import { lookUp, saveEdit, store, type AlbumsEnv } from "./albums";
+import { lookUp, profileStore, saveEdit, store, type AlbumsEnv } from "./albums";
 import { searchApibay, type ApibayEnv } from "./apibay";
 import { searchAudiobookTorrents, searchOpenLibrary } from "./audiobooks";
 import { authenticate, type AuthEnv } from "./auth";
@@ -84,10 +85,14 @@ export default {
       }
       const mine = await listener(request, url, env, auth.email);
       if (mine !== undefined) return mine === null ? noContent() : json(mine);
-      if (request.method !== "GET") return await change(request, url, env);
+      if (request.method !== "GET") return await change(request, url, env, auth.email);
 
+      if (url.pathname === "/api/profile") {
+        return json(profileFor(auth.email));
+      }
       if (url.pathname === "/api/library") {
-        return json(await library(env, url.searchParams.has("fresh")));
+        const showAll = url.searchParams.get("scope") === "all";
+        return json(await library(env, url.searchParams.has("fresh"), auth.email, showAll));
       }
       if (url.pathname === "/api/discover/search") {
         const q = url.searchParams.get("q") ?? "";
@@ -129,7 +134,7 @@ export default {
       }
       const easynewsTrackMatch = url.pathname.match(EASYNEWS_TRACK_ROUTE);
       if (easynewsTrackMatch) {
-        return await streamSavedEasynewsTrack(env, request, decodeURIComponent(easynewsTrackMatch[1]!));
+        return await streamSavedEasynewsTrack(env, request, decodeURIComponent(easynewsTrackMatch[1]!), auth.email);
       }
 
       const file = url.pathname.match(FILE_ROUTE);
@@ -162,7 +167,22 @@ export default {
   },
 };
 
-async function change(request: Request, url: URL, env: Env): Promise<Response> {
+function profileFor(email: string): UserProfile {
+  const local = email.split("@")[0] ?? email;
+  const words = local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+  const name = words.join(" ") || email;
+  const initials = words
+    .slice(0, 2)
+    .map((w) => w[0] ?? "")
+    .join("")
+    .toUpperCase() || email.slice(0, 1).toUpperCase();
+  return { email: email.toLowerCase(), name, initials };
+}
+
+async function change(request: Request, url: URL, env: Env, email: string): Promise<Response> {
   const route = `${request.method} ${url.pathname}`;
   if (route === "POST /api/albums/lookup") return json(await lookUp(env, await readBody(request)));
   if (route === "PUT /api/albums/details") return json(await saveEdit(env, await readBody(request)));
@@ -173,19 +193,19 @@ async function change(request: Request, url: URL, env: Env): Promise<Response> {
   const free = url.pathname.match(FREE_ALBUM_ROUTE);
   if (free && request.method === "PUT") {
     const album = await freeAlbum(env, free[1] as FreeSite, free[2]!);
-    await store(env).addFreeAlbum(album);
+    await profileStore(env, email).addFreeAlbum(album);
     return json(album);
   }
   if (free && request.method === "DELETE") {
-    await store(env).removeFreeAlbum(`${free[1]}-${free[2]}`);
+    await profileStore(env, email).removeFreeAlbum(`${free[1]}-${free[2]}`);
     return noContent();
   }
-  if (route === "POST /api/torbox/add") return await handleAddDownload(request, env);
-  if (route === "POST /api/easynews/library") return await handleSaveEasynewsTrack(request, env);
+  if (route === "POST /api/torbox/add") return await handleAddDownload(request, env, email);
+  if (route === "POST /api/easynews/library") return await handleSaveEasynewsTrack(request, env, email);
   if (request.method === "DELETE") {
     const match = url.pathname.match(EASYNEWS_LIBRARY_DELETE_ROUTE);
     if (match) {
-      await store(env).removeEasynewsTrack(decodeURIComponent(match[1]!));
+      await profileStore(env, email).removeEasynewsTrack(decodeURIComponent(match[1]!));
       return noContent();
     }
   }
@@ -202,9 +222,9 @@ async function savedDetails(env: Env): Promise<Record<string, AlbumDetails>> {
   }
 }
 
-async function savedEasynewsTracks(env: Env): Promise<SavedEasynewsTrack[]> {
+async function savedEasynewsTracks(env: Env, email: string): Promise<SavedEasynewsTrack[]> {
   try {
-    const s = store(env) as { listEasynewsTracks?: () => Promise<SavedEasynewsTrack[]> };
+    const s = profileStore(env, email) as { listEasynewsTracks?: () => Promise<SavedEasynewsTrack[]> };
     return s.listEasynewsTracks ? await s.listEasynewsTracks() : [];
   } catch (error) {
     console.error("Couldn't read saved Easynews tracks", error);
@@ -212,9 +232,9 @@ async function savedEasynewsTracks(env: Env): Promise<SavedEasynewsTrack[]> {
   }
 }
 
-async function savedFreeAlbums(env: Env): Promise<Album[]> {
+async function savedFreeAlbums(env: Env, email: string): Promise<Album[]> {
   try {
-    const s = store(env) as { freeAlbums?: () => Promise<Album[]> };
+    const s = profileStore(env, email) as { freeAlbums?: () => Promise<Album[]> };
     return s.freeAlbums ? await s.freeAlbums() : [];
   } catch (error) {
     console.error("Couldn't read saved free albums", error);
@@ -222,7 +242,17 @@ async function savedFreeAlbums(env: Env): Promise<Album[]> {
   }
 }
 
-async function handleSaveEasynewsTrack(request: Request, env: Env): Promise<Response> {
+async function savedItemOwners(env: Env): Promise<Record<string, string>> {
+  try {
+    const s = store(env) as { getItemOwners?: () => Promise<Record<string, string>> };
+    return s.getItemOwners ? await s.getItemOwners() : {};
+  } catch (error) {
+    console.error("Couldn't read item owners", error);
+    return {};
+  }
+}
+
+async function handleSaveEasynewsTrack(request: Request, env: Env, email: string): Promise<Response> {
   const body = (await readBody(request)) as Partial<SaveEasynewsRequest>;
   const id = typeof body.id === "string" ? body.id.trim() : "";
   const title = typeof body.title === "string" ? body.title.trim() : "";
@@ -252,15 +282,21 @@ async function handleSaveEasynewsTrack(request: Request, env: Env): Promise<Resp
     directUrl,
     addedAt: Date.now(),
   };
-  await store(env).saveEasynewsTrack(track);
+  await profileStore(env, email).saveEasynewsTrack(track);
   return json({ ok: true, track }, 201);
 }
 
-async function streamSavedEasynewsTrack(env: Env, request: Request, trackId: string): Promise<Response> {
+async function streamSavedEasynewsTrack(
+  env: Env,
+  request: Request,
+  trackId: string,
+  email: string,
+): Promise<Response> {
   if (!isEasynewsConfigured(env)) {
     return problem(503, "Easynews is not configured on this server.");
   }
-  const track = await store(env).getEasynewsTrack(trackId);
+  const ps = profileStore(env, email);
+  const track = await ps.getEasynewsTrack(trackId);
   if (!track) return problem(404, "Saved Easynews track not found.");
 
   const firstTry = await streamEasynewsDirect(env, request, track.directUrl);
@@ -269,21 +305,24 @@ async function streamSavedEasynewsTrack(env: Env, request: Request, trackId: str
   // Auto-refresh expired Easynews URL by re-searching for the file hash/name.
   const freshUrl = await resolveEasynewsDirectUrl(env, track.id, track.filename);
   if (!freshUrl) return problem(404, "Easynews track is no longer available.");
-  await store(env).saveEasynewsTrack({ ...track, directUrl: freshUrl });
+  await ps.saveEasynewsTrack({ ...track, directUrl: freshUrl });
 
   const retry = await streamEasynewsDirect(env, request, freshUrl);
   if (retry === "expired") return problem(502, "Easynews stream failed after refresh.");
   return retry;
 }
 
-async function library(env: Env, fresh: boolean): Promise<Library> {
-  const [details, free, easynewsTracks, ...lists] = await Promise.all([
+async function library(env: Env, fresh: boolean, email: string, showAll = false): Promise<Library> {
+  const me = email.toLowerCase();
+  const [details, owners, free, easynewsTracks, ...lists] = await Promise.all([
     savedDetails(env),
-    savedFreeAlbums(env),
-    savedEasynewsTracks(env),
+    savedItemOwners(env),
+    savedFreeAlbums(env, email),
+    savedEasynewsTracks(env, email),
     ...SOURCES.map(async (source) => {
       try {
-        return buildAlbums(source, await listItems(env, source, fresh));
+        const items = await listItems(env, source, fresh);
+        return buildAlbums(source, items);
       } catch (error) {
         // Non-Pro TorBox plans may reject the usenet endpoint; don't break the rest of the library.
         if (source === "usenet" && error instanceof TorboxError && error.code === "PLAN_RESTRICTED_FEATURE") {
@@ -293,7 +332,17 @@ async function library(env: Env, fresh: boolean): Promise<Library> {
       }
     }),
   ]);
-  const rawAlbums = [...free, ...lists.flat(), ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
+
+  const torboxAlbums = lists.flat().filter((album) => {
+    if (showAll) return true;
+    const match = album.id.match(/^(torrents|webdl|usenet)-(\d+)-/);
+    if (!match) return true;
+    const owner = owners[`${match[1]}-${match[2]}`];
+    // Show items added by this email profile + unclaimed legacy items; hide items owned by other profiles.
+    return !owner || owner === me;
+  });
+
+  const rawAlbums = [...free, ...torboxAlbums, ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
     const saved = details[album.id];
     return saved ? applyDetails(album, saved) : album;
   });
@@ -527,7 +576,7 @@ async function searchReleases(
   };
 }
 
-async function handleAddDownload(request: Request, env: Env): Promise<Response> {
+async function handleAddDownload(request: Request, env: Env, email: string): Promise<Response> {
   const body = (await readBody(request)) as Partial<AddDownloadRequest>;
 
   if (body.type === "torrent") {
@@ -540,6 +589,10 @@ async function handleAddDownload(request: Request, env: Env): Promise<Response> 
       name: typeof body.name === "string" ? body.name.trim() || undefined : undefined,
       onlyIfCached: body.onlyIfCached === true,
     });
+    if (created.id !== null) {
+      const s = store(env) as { claimItem?: (k: string, e: string) => Promise<void> };
+      await s.claimItem?.(`torrents-${created.id}`, email);
+    }
     const result: AddDownloadResult = {
       ok: true,
       source: "torrents",
@@ -560,6 +613,10 @@ async function handleAddDownload(request: Request, env: Env): Promise<Response> 
       name: typeof body.name === "string" ? body.name.trim() || undefined : undefined,
       onlyIfCached: body.onlyIfCached === true,
     });
+    if (created.id !== null) {
+      const s = store(env) as { claimItem?: (k: string, e: string) => Promise<void> };
+      await s.claimItem?.(`usenet-${created.id}`, email);
+    }
     const result: AddDownloadResult = {
       ok: true,
       source: "usenet",

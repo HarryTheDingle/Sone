@@ -8,26 +8,54 @@ const LOOKUP_GAP = 1100;
 const BUSY_GAP = 3000;
 const MAX_FAILURES_IN_A_ROW = 12;
 
+export type LibraryScope = "mine" | "all";
+const SCOPE_KEY = "debridspot.library.scope";
+
+function readScope(): LibraryScope {
+  try {
+    return localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "mine";
+  } catch {
+    return "mine";
+  }
+}
+
 export function useLibrary() {
+  const [scope, setScopeState] = useState<LibraryScope>(readScope);
   const [albums, setAlbums] = useState<Album[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   // Changes with each load, so lookups restart from the latest list.
   const [loaded, setLoaded] = useState<Album[] | null>(null);
 
-  const load = useCallback(async (fresh: boolean) => {
-    setLoading(true);
-    setError(null);
+  const setScope = useCallback((next: LibraryScope) => {
+    setScopeState(next);
     try {
-      const library = await request<Library>(`/api/library${fresh ? "?fresh" : ""}`);
-      setAlbums(library.albums);
-      setLoaded(library.albums);
-    } catch (cause) {
-      setError(messageFrom(cause, "Couldn't load your music."));
-    } finally {
-      setLoading(false);
+      localStorage.setItem(SCOPE_KEY, next);
+    } catch {
+      // Ignore storage failures in private browsing.
     }
   }, []);
+
+  const load = useCallback(
+    async (fresh: boolean) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams();
+        if (fresh) params.set("fresh", "1");
+        if (scope === "all") params.set("scope", "all");
+        const query = params.toString();
+        const library = await request<Library>(`/api/library${query ? `?${query}` : ""}`);
+        setAlbums(library.albums);
+        setLoaded(library.albums);
+      } catch (cause) {
+        setError(messageFrom(cause, "Couldn't load your music."));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [scope],
+  );
 
   useEffect(() => void load(false), [load]);
 
@@ -60,7 +88,7 @@ export function useLibrary() {
     };
   }, [loaded]);
 
-  return { albums, error, loading, reload: load };
+  return { albums, error, loading, reload: load, scope, setScope };
 }
 
 export async function request<T>(url: string, method = "GET", body?: unknown): Promise<T> {

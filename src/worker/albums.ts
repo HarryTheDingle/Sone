@@ -8,6 +8,7 @@ export interface AlbumsEnv extends MusicBrainzEnv {
 }
 
 export const store = (env: AlbumsEnv) => env.LIBRARY.getByName("household");
+export const profileStore = (env: AlbumsEnv, email: string) => env.LIBRARY.getByName(`profile:${email.toLowerCase()}`);
 
 /** Looks an album up by the names it shows now, and saves the answer. */
 export async function lookUp(env: AlbumsEnv, input: Record<string, unknown>): Promise<AlbumDetails> {
