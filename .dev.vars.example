@@ -1,4 +1,7 @@
 # Copy to .dev.vars for local development. Never commit the copy.
 TORBOX_API_KEY=your-key-from-torbox-settings
+# Optional: enables Easynews audio search and streaming.
+# EASYNEWS_USERNAME=your-easynews-username
+# EASYNEWS_PASSWORD=your-easynews-password
 # Stands in for Cloudflare Access. Only honoured on localhost.
 DEV_USER_EMAIL=you@example.com

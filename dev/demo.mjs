@@ -49,12 +49,37 @@ function tone(seed) {
 
 createServer((request, response) => {
   const url = new URL(request.url, origin);
-  const reply = (data) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ success: true, error: null, data }));
+  const reply = (data, detail = null) =>
+    response.setHeader("Content-Type", "application/json").end(JSON.stringify({ success: true, error: null, detail, data }));
   if (url.pathname === "/v1/api/torrents/mylist") return reply(items);
   if (url.pathname.endsWith("/mylist")) return reply([]);
+  if (url.pathname === "/v1/api/torrents/checkcached" && request.method === "POST") {
+    let raw = "";
+    request.on("data", (chunk) => (raw += chunk));
+    request.on("end", () => {
+      const { hashes = [] } = JSON.parse(raw || "{}");
+      const cached = {};
+      for (const hash of hashes.slice(0, 3)) {
+        cached[hash] = {
+          hash,
+          name: "Demo Cached Release",
+          files: [{ name: "Demo Album/01 - Track One.flac", size: 28_000_000 }],
+        };
+      }
+      reply(cached);
+    });
+    return;
+  }
+  if (url.pathname === "/v1/api/torrents/createtorrent" && request.method === "POST") {
+    const nextId = items.length + 1;
+    items.push(album(nextId, `Added Release #${nextId} (2026) [WAV]`, ["Opening Track", "Second Track"]));
+    return reply({ torrent_id: nextId, hash: "0".repeat(40) }, "Added demo album to library.");
+  }
   if (url.pathname.endsWith("/requestdl")) {
     if (url.searchParams.has("zip_link")) return reply(`${origin}/album.zip`);
-    return reply(`${origin}/file/${url.searchParams.get("torrent_id")}/${url.searchParams.get("file_id")}`);
+    const itemId =
+      url.searchParams.get("torrent_id") ?? url.searchParams.get("web_id") ?? url.searchParams.get("usenet_id");
+    return reply(`${origin}/file/${itemId}/${url.searchParams.get("file_id")}`);
   }
   if (url.pathname === "/album.zip") {
     // An empty but valid zip.
