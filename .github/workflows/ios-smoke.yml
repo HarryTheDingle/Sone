@@ -39,6 +39,7 @@ jobs:
       - name: Run
         run: |
           xcrun simctl bootstatus "$device" -b
+          npm run build > /dev/null
           xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/App.app
           node dev/ios-smoke/runner.mjs
       - name: Share what happened

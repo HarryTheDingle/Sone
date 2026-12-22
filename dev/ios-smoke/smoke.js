@@ -53,7 +53,14 @@
     await check("place reached the website " + JSON.stringify(JSON.parse(me.body).bookProgress), Object.keys(JSON.parse(me.body).bookProgress).length === 1);
     await shot("book");
     await press("Back"); await press("Search"); await shot("search");
-    await press("Home"); await press("Albums"); await press("Winter Kitchen"); await press("Shuffle");
+    await press("Audiobooks"); await press("A Year of Tides"); await until("chapters", () => document.body.textContent.includes("February")); await wait(600); await shot("chapters");
+    for (const name of ["a.mp3", "a.flac", "a.m4a", "a.m4b", "alac.m4a", "a.ogg", "a.opus"]) {
+      const format = name.split(".").pop();
+      await Sone().setQueue({ index: 0, time: 0, duration: 0, play: true, items: [{ key: 900, trackId: "none", albumId: "none", title: name, artist: "", album: "", isBook: false, path: "http://localhost:8791/media/" + name, format, art: [] }] });
+      const heard = await until("sound", async () => { const s = await state(); return (s.error || (s.time > 0.7 && s.playing)) && s; }, 9000).catch(() => null);
+      await check(`${name} ${heard ? heard.error || "plays, " + heard.duration : "never started"}`, heard && !heard.error);
+    }
+    await press("Home"); await press("Winter Kitchen"); await press("Shuffle");
     await until("playing for background", async () => (await state()).time > 1);
     localStorage.setItem("smoke", "2");
     localStorage.setItem("before", JSON.stringify(await state()));
@@ -78,9 +85,18 @@
     await wait(1000);
     const now = await state();
     await check(`queue is back after closing the app: key ${now.key} at ${now.time.toFixed(1)} of ${now.duration}, playing ${now.playing}`, now.key > 0 && !now.playing);
+    await report("guard", 1); await wait(500);
+    await press("Library"); await press("Refresh your library");
+    await until("told to sign in again", () => find("Sign in")); await shot("expired");
+    await press("Sign in");
+    await until("signed in", () => !find("Sign in"), 25000);
+    await wait(1500);
+    const answer = await Sone().request({ method: "GET", path: "/api/library" });
+    await check("signed in, and the website answers " + answer.status, answer.status === 200);
+    await shot("signed-in");
     await report("log", "Now with the website switched off");
     await report("offline", 1); await wait(1500);
-    await press("Library"); await press("On this phone"); await shot("saved");
+    await press("On this phone"); await shot("saved");
     await press("Play");
     await until("plays without the website", async () => { const s = await state(); return s.playing && s.time > 1; });
     await check("plays saved songs offline", true);
