@@ -47,7 +47,13 @@ h2 { font-size: 1rem; font-weight: 600; color: var(--mist); padding: 1.5rem 0.75
 .album-side .sleeve { max-width: 16rem; }
 .album-artist { font-size: 1.25rem; margin-top: 0.6rem; }
 .album-artist span { color: var(--mist); }
-.primary { display: inline-flex; align-items: center; gap: 0.5rem; margin-block: 1.5rem; padding: 0.8rem 1.5rem 0.8rem 1.1rem; background: var(--lamp); color: var(--deep); font-weight: 700; border-radius: 99px; }
+.album-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1.5rem; }
+.primary, .secondary { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.8rem 1.5rem 0.8rem 1.1rem; border-radius: 99px; text-align: left; }
+.primary { background: var(--lamp); color: var(--deep); font-weight: 700; }
+.secondary { background: var(--lift); font-weight: 600; }
+.secondary:hover:not(:disabled) { background: #265361; }
+.download-status { flex-basis: 100%; color: var(--mist); }
+.download-status:empty { display: none; }
 .primary:hover { background: #ffc85c; }
 
 .track { width: 100%; display: grid; grid-template-columns: 1.75rem 1fr auto; gap: 0.75rem; align-items: baseline; text-align: left; padding: 0.75rem; border-radius: 6px; overflow-wrap: anywhere; }

@@ -18,6 +18,11 @@ export interface Album {
   year: number | null;
   artUrl: string | null;
   tracks: Track[];
+  download: {
+    url: string;
+    /** TorBox zips a whole item, so albums saved together download together. */
+    albums: number;
+  };
 }
 
 export interface Library {

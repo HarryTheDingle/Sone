@@ -85,6 +85,12 @@ describe("api", () => {
     expect(JSON.stringify([...response.headers])).not.toContain("secret-key");
   });
 
+  it("gives a zip link for a whole download", async () => {
+    const calls = torbox(() => ({ success: true, data: "https://cdn.example/album.zip" }));
+    expect(await (await get("/api/downloads/torrents/12")).json()).toEqual({ url: "https://cdn.example/album.zip" });
+    expect(Object.fromEntries(calls[0]!.searchParams)).toMatchObject({ torrent_id: "12", zip_link: "true" });
+  });
+
   it("explains TorBox failures", async () => {
     torbox(() => ({ success: false, error: "BAD_TOKEN", data: null }));
     const response = await get("/api/library");
