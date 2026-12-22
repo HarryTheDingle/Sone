@@ -25,7 +25,14 @@ export function PlayerBar({ player }: { player: Player }) {
 
   return (
     <>
-      <section className="player" aria-label="Player">
+      <section
+        className="player"
+        aria-label="Player"
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest("button, a, input")) return;
+          setExpanded(true);
+        }}
+      >
         <div className="player-mini-progress" style={{ width: `${done}%` }} aria-hidden="true" />
         <div className="player-left">
           <button
