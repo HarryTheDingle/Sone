@@ -323,6 +323,8 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
   const [addingAlbum, setAddingAlbum] = useState(false);
   const [albumAdded, setAlbumAdded] = useState(false);
   const [releases, setReleases] = useState<ReleaseSearchResult | null>(null);
+  const [customQuery, setCustomQuery] = useState("");
+  const [editingSearch, setEditingSearch] = useState(false);
   const owned = useMemo(() => ownedLookup(albums), [albums]);
 
   useEffect(() => {
@@ -330,6 +332,8 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
     setLoading(true);
     setError(null);
     setReleases(null);
+    setCustomQuery("");
+    setEditingSearch(false);
     request<CatalogAlbumDetail>(`/api/discover/albums/${encodeURIComponent(id)}`)
       .then((data) => {
         if (!cancelled) setDetail(data);
@@ -345,14 +349,22 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
     };
   }, [id]);
 
-  const query = detail ? [detail.album.artist, detail.album.title].filter(Boolean).join(" ") : "";
+  const defaultQuery = detail
+    ? [detail.album.artist === "Various Artists" ? null : detail.album.artist, detail.album.title]
+        .filter(Boolean)
+        .join(" ")
+    : "";
+  const query = customQuery || defaultQuery;
 
   useEffect(() => {
     if (!query || !detail) return;
     let cancelled = false;
+    setReleases(null);
     const params = new URLSearchParams({ q: query });
-    if (detail.album.artist) params.set("artist", detail.album.artist);
-    if (detail.album.title) params.set("album", detail.album.title);
+    if (!customQuery) {
+      if (detail.album.artist) params.set("artist", detail.album.artist);
+      if (detail.album.title) params.set("album", detail.album.title);
+    }
     request<ReleaseSearchResult>(`/api/search?${params.toString()}`)
       .then((data) => {
         if (!cancelled) setReleases(data);
@@ -361,7 +373,7 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
     return () => {
       cancelled = true;
     };
-  }, [query, detail]);
+  }, [query, detail, customQuery]);
 
   const bestTorrent = useMemo(() => {
     if (!releases || releases.torrents.length === 0) return null;
@@ -512,7 +524,36 @@ export function DiscoverAlbumPage({ id, albums, player, say, onAdded }: Discover
                 )}
               </button>
             )}
+            {!existing && releases && (
+              <button type="button" className="secondary" onClick={() => setEditingSearch((v) => !v)}>
+                {editingSearch ? "Cancel" : "Refine search"}
+              </button>
+            )}
           </div>
+
+          {editingSearch && (
+            <form
+              className="discover-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const value = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+                if (value) {
+                  setCustomQuery(value);
+                  setEditingSearch(false);
+                }
+              }}
+            >
+              <input
+                type="search"
+                name="q"
+                defaultValue={query}
+                placeholder="e.g. Oklahoma soundtrack or Rodgers Hammerstein"
+                aria-label="Custom release search"
+                autoFocus
+              />
+              <button type="submit" className="primary">Search</button>
+            </form>
+          )}
 
           {detail.tracks.length > 0 && (
             <ol className="tracks discover-tracks">

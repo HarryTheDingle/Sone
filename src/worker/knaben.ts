@@ -27,14 +27,30 @@ const FORMAT_RE = /\b(FLAC|ALAC|WAV|MP3|AAC|OPUS|OGG|DSD|APE|M4A)\b/i;
 /** Audio parent + subcategories on Knaben (MP3, Lossless/FLAC, etc.). */
 const AUDIO_CATEGORIES = [1000000, 1001000, 1002000, 1003000, 1004000, 1005000];
 
+const VARIOUS_ARTISTS_RE =
+  /\b(?:various artists|verschillende artiesten|artistes divers|varios artistas|verschiedene interpreten|artisti vari|vários artistas|diverse interpreten)\b/gi;
+
+export function isVariousArtists(name: string | null | undefined): boolean {
+  if (!name) return false;
+  return new RegExp(`^${VARIOUS_ARTISTS_RE.source}$`, "i").test(name.trim());
+}
+
 /**
- * Strips edition/remaster/featuring suffixes and punctuation that cause
- * torrent trackers and Usenet search to return zero hits.
+ * Strips edition/remaster/soundtrack/various-artists noise and punctuation that
+ * cause torrent trackers and Usenet search to return zero hits.
  */
 export function cleanSearchQuery(raw: string): string {
   return raw
-    .replace(/\((?:[^)]*(?:remaster|deluxe|edition|version|expanded|anniversary|explicit|clean|bonus|feat\.?|ft\.?|live|mono|stereo)[^)]*)\)/gi, " ")
-    .replace(/\[(?:[^\]]*(?:remaster|deluxe|edition|version|expanded|anniversary|explicit|clean|bonus|feat\.?|ft\.?)[^\]]*)\]/gi, " ")
+    .replace(VARIOUS_ARTISTS_RE, " ")
+    .replace(
+      /\((?:[^)]*(?:remaster|deluxe|edition|version|expanded|anniversary|explicit|clean|bonus|feat\.?|ft\.?|live|mono|stereo|soundtrack|motion picture|original cast|broadway|ost)[^)]*)\)/gi,
+      " ",
+    )
+    .replace(
+      /\[(?:[^\]]*(?:remaster|deluxe|edition|version|expanded|anniversary|explicit|clean|bonus|feat\.?|ft\.?|soundtrack|motion picture|original cast|broadway|ost)[^\]]*)\]/gi,
+      " ",
+    )
+    .replace(/\b(?:original motion picture soundtrack|motion picture soundtrack|original broadway cast|original cast recording)\b/gi, " ")
     .replace(/\b(?:feat\.?|ft\.?)\s+[^-–(]+/gi, " ")
     .replace(/[:"'?!&/\\()[\]]+/g, " ")
     .replace(/\s+/g, " ")
@@ -54,17 +70,18 @@ export function detectFormat(title: string): string | null {
   return match ? match[1]!.toUpperCase() : null;
 }
 
-export async function searchKnaben(env: KnabenEnv, query: string, limit = 50): Promise<TorrentRelease[]> {
-  const trimmed = cleanSearchQuery(query);
-  if (!trimmed) return [];
-
-  const endpoint = env.KNABEN_API_URL ?? "https://api.knaben.org/v1";
+async function queryKnabenOnce(
+  endpoint: string,
+  query: string,
+  limit: number,
+  categories?: number[],
+): Promise<KnabenHit[]> {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
-      query: trimmed,
-      categories: AUDIO_CATEGORIES,
+      query,
+      ...(categories ? { categories } : {}),
       order_by: "seeders",
       order_direction: "desc",
       size: limit,
@@ -72,16 +89,28 @@ export async function searchKnaben(env: KnabenEnv, query: string, limit = 50): P
     }),
     signal: AbortSignal.timeout(15_000),
   });
-
   if (!response.ok) {
     throw new Error(`Knaben search failed (${response.status})`);
   }
-
   const payload = (await response.json()) as KnabenResponse;
+  return payload.hits ?? [];
+}
+
+export async function searchKnaben(env: KnabenEnv, query: string, limit = 50): Promise<TorrentRelease[]> {
+  const trimmed = cleanSearchQuery(query);
+  if (!trimmed) return [];
+
+  const endpoint = env.KNABEN_API_URL ?? "https://api.knaben.org/v1";
+  let hits = await queryKnabenOnce(endpoint, trimmed, limit, AUDIO_CATEGORIES);
+  // Many soundtracks, cast recordings, and RuTracker rips aren't tagged under Audio categories.
+  if (hits.length === 0) {
+    hits = await queryKnabenOnce(endpoint, trimmed, Math.min(limit, 30));
+  }
+
   const seen = new Set<string>();
   const results: TorrentRelease[] = [];
 
-  for (const hit of payload.hits ?? []) {
+  for (const hit of hits) {
     const title = hit.title?.trim();
     if (!title) continue;
 

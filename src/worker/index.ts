@@ -32,7 +32,7 @@ import {
 } from "./easynews";
 import { freeAlbum, FreeMusicError, searchFree, type FreeEnv } from "./free";
 import { BadRequest, readBody } from "./input";
-import { cleanSearchQuery, searchKnaben, type KnabenEnv } from "./knaben";
+import { cleanSearchQuery, isVariousArtists, searchKnaben, type KnabenEnv } from "./knaben";
 import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./library";
 import { listener, type ListenerEnv } from "./listener";
 import { getAlbumDetail, getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
@@ -402,11 +402,19 @@ async function searchReleases(
       if (!track) track = resolved.track;
     }
   }
+  if (isVariousArtists(artist)) artist = "";
 
-  const candidateQueries: string[] = [trimmed];
-  if (artist && album) {
-    candidateQueries.push(`${artist} ${album}`);
+  const cleanAlbum = album ? cleanSearchQuery(album) : "";
+  const isSoundtrack = /soundtrack|motion picture|original cast|broadway|\bost\b/i.test(album || trimmed);
+
+  const candidateQueries: string[] = [];
+  if (artist && cleanAlbum) {
+    candidateQueries.push(`${artist} ${cleanAlbum}`);
+  } else if (cleanAlbum) {
+    if (isSoundtrack) candidateQueries.push(`${cleanAlbum} soundtrack`);
+    candidateQueries.push(cleanAlbum);
   }
+  candidateQueries.push(trimmed);
 
   const [{ torrents: initialTorrents, knabenOk }, easynewsResult] = await Promise.all([
     queryTorrentSources(env, candidateQueries),
