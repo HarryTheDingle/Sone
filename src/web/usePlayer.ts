@@ -25,6 +25,8 @@ export interface Player {
   removeUpcoming(key: number): void;
   clearUpcoming(): void;
   toggle(): void;
+  resume(): void;
+  pause(): void;
   next(): void;
   previous(): void;
   seek(seconds: number): void;
@@ -183,6 +185,15 @@ export function usePlayer(): Player {
       if (error) playCurrent();
       else if (audio.paused) start(audio);
       else audio.pause();
+    },
+    resume() {
+      const audio = audioRef.current;
+      if (!audio || !now) return;
+      if (error) playCurrent();
+      else if (audio.paused) start(audio);
+    },
+    pause() {
+      audioRef.current?.pause();
     },
     next: () => void go(1),
     previous() {

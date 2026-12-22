@@ -17,6 +17,7 @@ import { SongMenu } from "./SongMenu";
 import { StatsPage } from "./StatsPage";
 import { request, useLibrary, type LibraryScope } from "./useLibrary";
 import { useListening } from "./useListening";
+import { useMediaSession } from "./useMediaSession";
 import { PersonalContext, usePersonal } from "./usePersonal";
 import { usePlayer, type Player } from "./usePlayer";
 import type { Song } from "./useQueue";
@@ -30,6 +31,7 @@ export function App() {
   const livePlayer = usePlayer();
   useListening(livePlayer);
   const player = withLatestNames(livePlayer, songs);
+  useMediaSession(player);
   const route = useRoute();
   const { message, say } = useMessage();
   const personal = usePersonal(say);
