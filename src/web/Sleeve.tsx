@@ -12,9 +12,10 @@ const INKS = [
 
 /** The album's own cover, or a printed sleeve drawn from its name when it has none. */
 export function Sleeve({ album }: { album: Album }) {
-  const [failed, setFailed] = useState(false);
-  if (album.artUrl && !failed) {
-    return <img className="sleeve" src={album.artUrl} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  const [failed, setFailed] = useState<string[]>([]);
+  const art = album.artUrls.find((url) => !failed.includes(url));
+  if (art) {
+    return <img className="sleeve" src={art} alt="" loading="lazy" onError={() => setFailed((urls) => [...urls, art])} />;
   }
 
   const seed = hash(`${album.artist}${album.title}`);

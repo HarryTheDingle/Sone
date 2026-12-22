@@ -47,7 +47,7 @@ describe("buildAlbums", () => {
     ]);
     expect(rest).toEqual([]);
     expect(album!.tracks.map((t) => t.title)).toEqual(["One", "Two", "Three"]);
-    expect(album!.artUrl).toBe("/api/files/torrents/7/3");
+    expect(album!.artUrls).toEqual(["/api/files/torrents/7/3"]);
   });
 
   it("splits a discography into its albums", () => {
