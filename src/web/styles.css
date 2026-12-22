@@ -125,10 +125,6 @@ ul, ol { list-style: none; padding: 0; }
   transition: color 0.15s, background 0.15s;
 }
 
-.nav-list a:hover {
-  color: var(--text);
-  background: var(--card);
-}
 
 .nav-list a[aria-current="page"] {
   color: var(--text);
@@ -150,7 +146,6 @@ ul, ol { list-style: none; padding: 0; }
   color: var(--muted);
 }
 
-.sidebar-lib-title:hover { color: var(--text); }
 
 .sidebar-create {
   display: flex;
@@ -180,7 +175,6 @@ ul, ol { list-style: none; padding: 0; }
   white-space: nowrap;
 }
 
-.sp-btn-sm:hover:not(:disabled) { background: var(--green-bright); }
 
 .sidebar-playlists {
   overflow-y: auto;
@@ -197,7 +191,6 @@ ul, ol { list-style: none; padding: 0; }
   transition: background 0.15s;
 }
 
-.sidebar-playlists a:hover { background: var(--card); }
 .sidebar-playlists a[aria-current="page"] { background: var(--elevated); }
 
 .liked-tile, .pl-tile {
@@ -279,7 +272,6 @@ ul, ol { list-style: none; padding: 0; }
   place-items: center;
 }
 
-.circle-btn:hover { color: var(--text); background: #000; }
 
 .search-wrap {
   flex: 1;
@@ -329,7 +321,6 @@ ul, ol { list-style: none; padding: 0; }
   font-weight: 600;
 }
 
-.sync-btn:hover:not(:disabled) { background: var(--card-hover); }
 
 main {
   flex: 1;
@@ -376,11 +367,9 @@ h2 {
   font-weight: 700;
 }
 
-.see-all:hover { color: var(--text); text-decoration: underline; }
 .sp-link { color: var(--green); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
 
 .text { color: var(--muted); padding: 0.5rem 0; font-weight: 600; }
-.text:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
 
 .notice { max-width: 38rem; padding-block: 1.25rem; color: var(--muted); }
 .notice h1, .notice h2 { color: var(--text); margin-bottom: 0.5rem; }
@@ -397,9 +386,7 @@ h2 {
 }
 
 .primary { background: var(--green); color: #000; }
-.primary:hover:not(:disabled) { background: var(--green-bright); transform: scale(1.02); }
 .secondary { background: var(--elevated); color: var(--text); }
-.secondary:hover:not(:disabled) { background: var(--card-hover); }
 
 .icon, .icon-sm {
   display: grid;
@@ -411,7 +398,6 @@ h2 {
 
 .icon { width: 2.4rem; height: 2.4rem; }
 .icon-sm { width: 2rem; height: 2rem; }
-.icon:hover:not(:disabled), .icon-sm:hover:not(:disabled) { color: var(--text); background: var(--card-hover); }
 .favourite[aria-pressed="true"] { color: var(--green); }
 
 /* Home Dashboard */
@@ -440,7 +426,6 @@ h2 {
   transition: background 0.15s;
 }
 
-.quick-card:hover { background: rgb(255 255 255 / 0.15); }
 .quick-card .sleeve, .quick-card .quick-tile { width: 3.75rem; height: 3.75rem; border-radius: 0; flex: none; }
 .quick-card strong {
   font-weight: 700;
@@ -459,7 +444,7 @@ h2 {
   transform: translateY(4px);
 }
 
-.quick-card:hover .fab-play, .quick-card:focus-within .fab-play {
+.quick-card:focus-within .fab-play {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0);
@@ -485,7 +470,6 @@ h2 {
   transition: background 0.18s;
 }
 
-.featured-card:hover { background: var(--card-hover); }
 .featured-art { position: relative; border-radius: 8px; overflow: hidden; }
 .featured-art .sleeve { aspect-ratio: 16 / 10; border-radius: 8px; }
 .featured-meta { margin-top: 0.9rem; }
@@ -509,7 +493,6 @@ h2 {
   transition: background 0.15s;
 }
 
-.compact-track:hover { background: var(--card-hover); }
 .compact-track-btn {
   flex: 1;
   min-width: 0;
@@ -562,7 +545,6 @@ h2 {
   transition: background 0.18s;
 }
 
-.card:hover { background: var(--card-hover); }
 .card a { display: block; min-width: 0; }
 .card-art { position: relative; }
 .card-art .sleeve { box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
@@ -614,7 +596,6 @@ h2 {
   transition: opacity 0.18s, transform 0.18s, background 0.15s;
 }
 
-.fab-play:hover { background: var(--green-bright); transform: scale(1.06) !important; }
 .fab-lg { width: 3.1rem; height: 3.1rem; }
 
 .card-art .fab-play, .featured-art .fab-play {
@@ -626,8 +607,8 @@ h2 {
   transform: translateY(8px);
 }
 
-.card:hover .fab-play, .card:focus-within .fab-play,
-.featured-card:hover .fab-play, .featured-card:focus-within .fab-play {
+.card:focus-within .fab-play,
+.featured-card:focus-within .fab-play {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0);
@@ -651,7 +632,6 @@ h2 {
   transition: background 0.15s;
 }
 
-.tabs a:hover { background: var(--card-hover); }
 .tabs a[aria-current="page"] { background: var(--text); color: #000; }
 
 /* Album Hero & Tracklist */
@@ -680,7 +660,6 @@ h2 {
 .album-hero-info h1 { margin-top: 0.35rem; }
 .album-artist { margin-top: 0.65rem; font-size: 0.9375rem; font-weight: 600; }
 .album-artist span { color: var(--muted); font-weight: 400; }
-.album-artist a:hover { text-decoration: underline; }
 
 .album-actions {
   display: flex;
@@ -711,7 +690,6 @@ h2 {
   font-weight: 600;
 }
 
-.pill-chip:hover:not(:disabled) { background: var(--card-hover); }
 .pill-chip[aria-pressed="true"] { background: var(--green); color: #000; }
 
 .back {
@@ -721,7 +699,6 @@ h2 {
   margin-bottom: 0.75rem;
 }
 
-.back:hover { color: var(--text); text-decoration: underline; }
 
 .tracks h2 {
   font-size: 0.875rem;
@@ -748,7 +725,6 @@ h2 {
   white-space: nowrap;
 }
 
-.track:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); }
 .track[aria-current] .track-title, .track[aria-current] .track-number { color: var(--green); font-weight: 600; }
 .track-number, .track-format, .track-duration {
   color: var(--muted);
@@ -759,7 +735,6 @@ h2 {
 
 /* Songs / Rows / Artists / Playlists */
 .row { display: flex; align-items: center; border-radius: 6px; }
-.row:hover { background: rgb(255 255 255 / 0.05); }
 .row > :first-child { flex: 1; min-width: 0; }
 .row > .icon { flex: none; }
 
@@ -789,7 +764,6 @@ h2 {
   border-radius: 8px;
   background: var(--card);
 }
-.artists a:hover { background: var(--card-hover); }
 .artists strong { font-size: 1rem; font-weight: 600; }
 .artists span { color: var(--muted); font-size: 0.875rem; }
 
@@ -831,7 +805,6 @@ h2 {
   padding: 0.55rem 0.75rem;
   border-radius: 6px;
 }
-.discover-track-row:hover { background: rgb(255 255 255 / 0.06); }
 .discover-track-actions { display: flex; align-items: center; gap: 0.45rem; }
 
 .album-only-notice {
@@ -909,7 +882,6 @@ h2 {
 
 .new-playlist { display: flex; gap: 0.65rem; max-width: 28rem; margin-top: 1.25rem; }
 .danger { background: #b91c1c; color: #fff; }
-.danger:hover:not(:disabled) { background: #dc2626; }
 
 .menu {
   width: min(24rem, 100vw);
@@ -925,7 +897,6 @@ h2 {
 .menu::backdrop { background: rgb(0 0 0 / 0.75); }
 .menu-body { display: grid; padding: 0.75rem; }
 .menu-body > button, .menu-body > a { text-align: left; padding: 0.7rem 0.8rem; border-radius: 6px; font-weight: 600; }
-.menu-body > button:hover, .menu-body > a:hover { background: rgb(255 255 255 / 0.1); }
 .menu-body > .menu-close { color: var(--muted); }
 
 .stats-total { font-size: 1.4rem; font-weight: 700; max-width: 32rem; }
@@ -1003,7 +974,6 @@ h2 {
   color: #000;
 }
 
-.player-buttons .icon.play:hover { transform: scale(1.06); background: var(--text); }
 
 .player-seek {
   width: 100%;
@@ -1090,7 +1060,6 @@ input[type="range"]::-moz-range-thumb {
   transition: background 0.15s, border-color 0.15s;
 }
 
-.profile-pill:hover,
 .profile-pill[aria-current="page"] {
   background: var(--elevated);
   border-color: rgb(255 255 255 / 0.25);
@@ -1167,9 +1136,6 @@ input[type="range"]::-moz-range-thumb {
   transition: background 0.15s;
 }
 
-.profile-stat:hover {
-  background: var(--elevated);
-}
 
 .profile-stat strong {
   font-size: 1.5rem;
@@ -1215,6 +1181,75 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 999px;
   font-weight: 700;
   font-size: 0.875rem;
+}
+
+
+.discover-card-btn {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 0;
+}
+
+/* Tactile press feedback on touch & mouse */
+.card:active, .quick-card:active, .compact-track:active, .track:active:not(:disabled), .profile-stat:active {
+  background: var(--card-hover);
+}
+.primary:active:not(:disabled), .secondary:active:not(:disabled), .pill-chip:active:not(:disabled) {
+  opacity: 0.85;
+}
+
+/* Hover styles scoped strictly to pointer devices so iOS Safari never requires double-tap */
+@media (hover: hover) and (pointer: fine) {
+  .nav-list a:hover {
+    color: var(--text);
+    background: var(--card);
+  }
+  .sidebar-lib-title:hover { color: var(--text); }
+  .sp-btn-sm:hover:not(:disabled) { background: var(--green-bright); }
+  .sidebar-playlists a:hover { background: var(--card); }
+  .circle-btn:hover { color: var(--text); background: #000; }
+  .sync-btn:hover:not(:disabled) { background: var(--card-hover); }
+  .see-all:hover { color: var(--text); text-decoration: underline; }
+  .text:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
+  .primary:hover:not(:disabled) { background: var(--green-bright); transform: scale(1.02); }
+  .secondary:hover:not(:disabled) { background: var(--card-hover); }
+  .icon:hover:not(:disabled), .icon-sm:hover:not(:disabled) { color: var(--text); background: var(--card-hover); }
+  .quick-card:hover { background: rgb(255 255 255 / 0.15); }
+  .quick-card:hover .fab-play {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  .featured-card:hover { background: var(--card-hover); }
+  .compact-track:hover { background: var(--card-hover); }
+  .card:hover { background: var(--card-hover); }
+  .fab-play:hover { background: var(--green-bright); transform: scale(1.06) !important; }
+  .card:hover .fab-play,
+  .featured-card:hover .fab-play {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  .tabs a:hover { background: var(--card-hover); }
+  .album-artist a:hover { text-decoration: underline; }
+  .pill-chip:hover:not(:disabled) { background: var(--card-hover); }
+  .back:hover { color: var(--text); text-decoration: underline; }
+  .track:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); }
+  .row:hover { background: rgb(255 255 255 / 0.05); }
+  .artists a:hover { background: var(--card-hover); }
+  .discover-track-row:hover { background: rgb(255 255 255 / 0.06); }
+  .danger:hover:not(:disabled) { background: #dc2626; }
+  .menu-body > button:hover, .menu-body > a:hover { background: rgb(255 255 255 / 0.1); }
+  .player-buttons .icon.play:hover { transform: scale(1.06); background: var(--text); }
+  .profile-pill:hover {
+    background: var(--elevated);
+    border-color: rgb(255 255 255 / 0.25);
+  }
+  .profile-stat:hover {
+    background: var(--elevated);
+  }
 }
 
 /* Touch devices (iOS / Android): disable hover-only play overlays that break single-tap selection */

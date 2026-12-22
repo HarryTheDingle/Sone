@@ -11,6 +11,7 @@ import type {
   ReleaseSearchResult,
   TorrentRelease,
 } from "../shared/types";
+import { AudiobookSearchResults } from "./AudiobooksPage";
 import { CheckIcon, PlayIcon, PlusIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
 import { messageFrom, request } from "./useLibrary";
@@ -56,7 +57,7 @@ export function UnifiedSearchPage({
   query: string;
   libraryMatches: { artists: string[]; albums: Album[]; songs: Song[] };
 }) {
-  const [scope, setScope] = useState<"all" | "library" | "discover">("all");
+  const [scope, setScope] = useState<"all" | "music" | "audiobooks" | "library">("all");
   const [catalog, setCatalog] = useState<DiscoverSearchResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,8 +92,21 @@ export function UnifiedSearchPage({
     };
   }, [debouncedQuery]);
 
-  const hasLibrary =
-    libraryMatches.artists.length > 0 || libraryMatches.albums.length > 0 || libraryMatches.songs.length > 0;
+  const filteredLibraryAlbums = useMemo(() => {
+    if (scope === "music") return libraryMatches.albums.filter((a) => a.kind !== "audiobook");
+    if (scope === "audiobooks") return libraryMatches.albums.filter((a) => a.kind === "audiobook");
+    return libraryMatches.albums;
+  }, [libraryMatches.albums, scope]);
+
+  const filteredLibrarySongs = useMemo(() => {
+    if (scope === "music") return libraryMatches.songs.filter((s) => s.album.kind !== "audiobook");
+    if (scope === "audiobooks") return libraryMatches.songs.filter((s) => s.album.kind === "audiobook");
+    return libraryMatches.songs;
+  }, [libraryMatches.songs, scope]);
+
+  const hasLibrary = filteredLibraryAlbums.length > 0 || filteredLibrarySongs.length > 0;
+  const showMusic = scope === "all" || scope === "music";
+  const showAudiobooks = scope === "all" || scope === "audiobooks";
 
   return (
     <div className="discover">
@@ -100,23 +114,31 @@ export function UnifiedSearchPage({
         <button type="button" className="pill-chip" aria-pressed={scope === "all"} onClick={() => setScope("all")}>
           All
         </button>
+        <button type="button" className="pill-chip" aria-pressed={scope === "music"} onClick={() => setScope("music")}>
+          Music
+        </button>
+        <button
+          type="button"
+          className="pill-chip"
+          aria-pressed={scope === "audiobooks"}
+          onClick={() => setScope("audiobooks")}
+        >
+          Audiobooks
+        </button>
         <button type="button" className="pill-chip" aria-pressed={scope === "library"} onClick={() => setScope("library")}>
           In Your Library
         </button>
-        <button type="button" className="pill-chip" aria-pressed={scope === "discover"} onClick={() => setScope("discover")}>
-          Discover &amp; Add
-        </button>
       </div>
 
-      {scope !== "discover" && hasLibrary && (
+      {hasLibrary && (
         <div className="results">
-          {libraryMatches.albums.length > 0 && (
+          {filteredLibraryAlbums.length > 0 && (
             <section className="home-section">
               <div className="section-head">
-                <h2>In Your Library · Albums</h2>
+                <h2>In Your Library · {scope === "audiobooks" ? "Audiobooks" : "Albums"}</h2>
               </div>
               <ul className="shelf">
-                {libraryMatches.albums.map((album) => (
+                {filteredLibraryAlbums.map((album) => (
                   <li key={album.id} className="card">
                     <a href={albumLink(album.id)} aria-current={player.album?.id === album.id || undefined}>
                       <div className="card-art">
@@ -131,19 +153,19 @@ export function UnifiedSearchPage({
               </ul>
             </section>
           )}
-          {libraryMatches.songs.length > 0 && (
+          {filteredLibrarySongs.length > 0 && (
             <section className="home-section">
               <div className="section-head">
-                <h2>In Your Library · Songs</h2>
+                <h2>In Your Library · {scope === "audiobooks" ? "Chapters" : "Songs"}</h2>
               </div>
               <ul className="compact-tracks">
-                {libraryMatches.songs.slice(0, 8).map((song) => (
+                {filteredLibrarySongs.slice(0, 8).map((song) => (
                   <li key={song.track.id} className="compact-track">
                     <button
                       type="button"
                       className="compact-track-btn"
                       aria-current={player.track?.id === song.track.id || undefined}
-                      onClick={() => player.play(libraryMatches.songs, song, `#search/${encodeURIComponent(query)}`)}
+                      onClick={() => player.play(filteredLibrarySongs, song, `#search/${encodeURIComponent(query)}`)}
                     >
                       <Sleeve album={song.album} />
                       <span className="compact-track-text">
@@ -160,10 +182,10 @@ export function UnifiedSearchPage({
       )}
 
       {scope === "library" && !hasLibrary && (
-        <p className="notice">Nothing in your library matches “{query}”. Switch to “Discover &amp; Add” to find it.</p>
+        <p className="notice">Nothing in your library matches “{query}”. Switch to “All” to discover and add it.</p>
       )}
 
-      {scope !== "library" && (
+      {showMusic && (
         <>
           {loading && <p className="notice">Searching catalog for “{debouncedQuery}”…</p>}
           {error && <p className="notice" role="alert">{error}</p>}
@@ -234,6 +256,15 @@ export function UnifiedSearchPage({
           )}
         </>
       )}
+
+      {showAudiobooks && debouncedQuery && (
+        <AudiobookSearchResults
+          query={debouncedQuery}
+          say={say}
+          onAdded={onAdded}
+          showEmpty={scope === "audiobooks"}
+        />
+      )}
     </div>
   );
 }
@@ -244,10 +275,11 @@ export function DiscoverPage() {
       <div className="discover-hero">
         <h1>Discover</h1>
         <p className="notice">
-          Use the search bar at the top to search your library and the full music catalog at once—click any album to
-          browse its tracklist, add full albums via TorBox, or save &amp; stream individual songs via Easynews.
+          Use the search bar at the top to search your library, music, and audiobooks all at once—click any album to
+          browse its tracklist, add full albums or audiobooks via TorBox, or save &amp; stream individual songs via Easynews.
         </p>
         <div className="album-actions">
+          <a className="secondary" href="#audiobooks">Audiobooks</a>
           <a className="secondary" href="#wishlist">Wishlist</a>
           <a className="secondary" href="#free">Free Music (Archive &amp; Jamendo)</a>
         </div>

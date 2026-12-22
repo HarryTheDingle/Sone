@@ -243,8 +243,8 @@ function SearchBox({ route }: { route: Route }) {
       <input
         type="search"
         className="search"
-        placeholder="What do you want to play?"
-        aria-label="Search library and discover music"
+        placeholder="Search music & audiobooks…"
+        aria-label="Search library, music, and audiobooks"
         value={text}
         onChange={(event) => change(event.target.value)}
       />

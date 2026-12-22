@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AddDownloadResult, Album, CatalogBook, EasynewsRelease, TorrentRelease } from "../shared/types";
 import { PlayIcon } from "./icons";
 import { getBookProgress, getOfflineAlbumIds, removeAlbumOffline } from "./offline";
 import { Sleeve } from "./Sleeve";
 import { messageFrom, request } from "./useLibrary";
 import type { Player } from "./usePlayer";
-import { albumLink } from "./useRoute";
+import { albumLink, searchLink } from "./useRoute";
 
 interface AudiobookSearchResponse {
   query: string;
@@ -14,53 +14,45 @@ interface AudiobookSearchResponse {
   easynews: EasynewsRelease[];
 }
 
-interface Props {
-  albums: Album[];
-  player: Player;
+interface AudiobookResultsProps {
+  query: string;
   say(message: string): void;
   onAdded(): Promise<void>;
+  /** When true, shows a "no results" notice if nothing matched. */
+  showEmpty?: boolean;
 }
 
-export function AudiobooksPage({ albums, player, say, onAdded }: Props) {
-  const audiobooks = useMemo(() => albums.filter((a) => a.kind === "audiobook"), [albums]);
-  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => getOfflineAlbumIds());
-  const offlineAlbums = useMemo(() => albums.filter((a) => offlineIds.has(a.id)), [albums, offlineIds]);
-
-  const [input, setInput] = useState("");
+/** Shared audiobook search results used by the unified topbar search (All & Audiobooks tabs). */
+export function AudiobookSearchResults({ query, say, onAdded, showEmpty = false }: AudiobookResultsProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AudiobookSearchResponse | null>(null);
   const [adding, setAdding] = useState<Record<string, boolean>>({});
   const [added, setAdded] = useState<Record<string, boolean>>({});
 
-  async function search(q: string) {
-    const trimmed = q.trim();
-    if (!trimmed) return;
-    setInput(trimmed);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResult(null);
+      return;
+    }
+    let cancelled = false;
     setLoading(true);
     setError(null);
-    try {
-      const data = await request<AudiobookSearchResponse>(
-        `/api/audiobooks/search?q=${encodeURIComponent(trimmed)}`,
-      );
-      setResult(data);
-    } catch (cause) {
-      setError(messageFrom(cause, "Couldn't search audiobooks."));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function resumeBook(book: Album, event: React.MouseEvent) {
-    event.preventDefault();
-    event.stopPropagation();
-    const queue = book.tracks.map((track) => ({ album: book, track }));
-    const progress = getBookProgress(book.id);
-    const resumeSong = (progress && queue.find((s) => s.track.id === progress.trackId)) ?? queue.find((s) => s.track.playable);
-    if (resumeSong) {
-      player.play(queue, resumeSong, albumLink(book.id), progress?.trackId === resumeSong.track.id ? progress.time : 0);
-    }
-  }
+    request<AudiobookSearchResponse>(`/api/audiobooks/search?q=${encodeURIComponent(trimmed)}`)
+      .then((data) => {
+        if (!cancelled) setResult(data);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(messageFrom(cause, "Couldn't search audiobooks."));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
 
   async function addTorrent(release: TorrentRelease) {
     if (!release.magnet || adding[release.id] || added[release.id]) return;
@@ -81,6 +73,111 @@ export function AudiobooksPage({ albums, player, say, onAdded }: Props) {
     }
   }
 
+  if (loading && !result) {
+    return showEmpty ? <p className="notice">Searching audiobooks for “{query}”…</p> : null;
+  }
+  if (error) {
+    return showEmpty ? <p className="notice" role="alert">{error}</p> : null;
+  }
+  if (!result) return null;
+
+  const hasBooks = result.books.length > 0;
+  const hasTorrents = result.torrents.length > 0;
+  if (!hasBooks && !hasTorrents) {
+    return showEmpty ? <p className="notice">No audiobooks found for “{result.query}”.</p> : null;
+  }
+
+  return (
+    <div className="results">
+      {hasBooks && (
+        <section className="home-section">
+          <div className="section-head">
+            <h2>Audiobooks</h2>
+          </div>
+          <ul className="shelf">
+            {result.books.slice(0, 10).map((book) => {
+              const bookQuery = [book.author, book.title].filter(Boolean).join(" ");
+              return (
+                <li key={book.id} className="card">
+                  <a href={searchLink(bookQuery)}>
+                    <div className="card-art">
+                      <Sleeve album={{ title: book.title, artist: book.author, artUrls: book.artUrl ? [book.artUrl] : [] }} />
+                    </div>
+                    <strong>{book.title}</strong>
+                    <span>{[book.author, book.year].filter(Boolean).join(" · ") || "Audiobook"}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {hasTorrents && (
+        <section className="releases">
+          <div className="section-head">
+            <h2>TorBox Audiobook Releases ({result.torrents.length})</h2>
+          </div>
+          <ul className="release-list">
+            {result.torrents.slice(0, 15).map((release) => {
+              const isAdded = Boolean(added[release.id]);
+              const isAdding = Boolean(adding[release.id]);
+              return (
+                <li key={release.id} className="release-item">
+                  <div className="release-main">
+                    <div className="release-info">
+                      <strong>{release.title}</strong>
+                      <div className="release-meta">
+                        {release.cached && <span className="badge badge-cached">Instant · Cached</span>}
+                        {release.format && <span className="badge">{release.format}</span>}
+                        <span>{formatBytes(release.sizeBytes)}</span>
+                        <span>{release.seeders} seeders</span>
+                      </div>
+                    </div>
+                    <div className="release-actions">
+                      <button
+                        type="button"
+                        className={release.cached ? "primary" : "secondary"}
+                        disabled={!release.magnet || isAdding || isAdded}
+                        onClick={() => void addTorrent(release)}
+                      >
+                        {isAdded ? "Added" : isAdding ? "Adding…" : "Add to Library"}
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+interface Props {
+  albums: Album[];
+  player: Player;
+  say(message: string): void;
+  onAdded(): Promise<void>;
+}
+
+export function AudiobooksPage({ albums, player, say }: Props) {
+  const audiobooks = useMemo(() => albums.filter((a) => a.kind === "audiobook"), [albums]);
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => getOfflineAlbumIds());
+  const offlineAlbums = useMemo(() => albums.filter((a) => offlineIds.has(a.id)), [albums, offlineIds]);
+
+  function resumeBook(book: Album, event: React.MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    const queue = book.tracks.map((track) => ({ album: book, track }));
+    const progress = getBookProgress(book.id);
+    const resumeSong = (progress && queue.find((s) => s.track.id === progress.trackId)) ?? queue.find((s) => s.track.playable);
+    if (resumeSong) {
+      player.play(queue, resumeSong, albumLink(book.id), progress?.trackId === resumeSong.track.id ? progress.time : 0);
+    }
+  }
+
   async function removeOffline(albumId: string) {
     await removeAlbumOffline(albumId);
     setOfflineIds(getOfflineAlbumIds());
@@ -91,24 +188,10 @@ export function AudiobooksPage({ albums, player, say, onAdded }: Props) {
     <div className="discover">
       <div className="discover-hero">
         <h1>Audiobooks</h1>
-        <form
-          className="discover-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void search(input);
-          }}
-        >
-          <input
-            type="search"
-            placeholder="Search audiobooks by title or author…"
-            aria-label="Search audiobooks"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-          />
-          <button className="primary" type="submit" disabled={loading || !input.trim()}>
-            {loading ? "Searching…" : "Search"}
-          </button>
-        </form>
+        <p className="notice">
+          Use the search bar at the top to find audiobooks and music together. Open any audiobook or album to save it
+          locally for offline listening.
+        </p>
       </div>
 
       {audiobooks.length > 0 && (
@@ -173,82 +256,10 @@ export function AudiobooksPage({ albums, player, say, onAdded }: Props) {
         </section>
       )}
 
-      {error && <p className="notice" role="alert">{error}</p>}
-
-      {result && (
-        <div className="results">
-          {result.books.length > 0 && (
-            <section className="home-section">
-              <div className="section-head">
-                <h2>Books</h2>
-              </div>
-              <ul className="shelf">
-                {result.books.slice(0, 10).map((book) => (
-                  <li key={book.id} className="card">
-                    <button
-                      type="button"
-                      className="discover-card-btn"
-                      onClick={() => void search([book.author, book.title].filter(Boolean).join(" "))}
-                    >
-                      <Sleeve album={{ title: book.title, artist: book.author, artUrls: book.artUrl ? [book.artUrl] : [] }} />
-                      <strong>{book.title}</strong>
-                      <span>{[book.author, book.year].filter(Boolean).join(" · ")}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {result.torrents.length > 0 && (
-            <section className="releases">
-              <div className="section-head">
-                <h2>TorBox Audiobook Releases ({result.torrents.length})</h2>
-              </div>
-              <ul className="release-list">
-                {result.torrents.slice(0, 15).map((release) => {
-                  const isAdded = Boolean(added[release.id]);
-                  const isAdding = Boolean(adding[release.id]);
-                  return (
-                    <li key={release.id} className="release-item">
-                      <div className="release-main">
-                        <div className="release-info">
-                          <strong>{release.title}</strong>
-                          <div className="release-meta">
-                            {release.cached && <span className="badge badge-cached">Instant · Cached</span>}
-                            {release.format && <span className="badge">{release.format}</span>}
-                            <span>{formatBytes(release.sizeBytes)}</span>
-                            <span>{release.seeders} seeders</span>
-                          </div>
-                        </div>
-                        <div className="release-actions">
-                          <button
-                            type="button"
-                            className={release.cached ? "primary" : "secondary"}
-                            disabled={!release.magnet || isAdding || isAdded}
-                            onClick={() => void addTorrent(release)}
-                          >
-                            {isAdded ? "Added" : isAdding ? "Adding…" : "Add to Library"}
-                          </button>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
-
-          {result.torrents.length === 0 && result.books.length === 0 && (
-            <p className="notice">No audiobooks found for “{result.query}”.</p>
-          )}
-        </div>
-      )}
-
-      {audiobooks.length === 0 && !result && (
+      {audiobooks.length === 0 && (
         <p className="notice">
-          No audiobooks in your library yet. Search above to add `.m4b` or MP3 audiobooks via TorBox—you can save any
-          audiobook or album locally for offline listening on mobile and PC.
+          No audiobooks in your library yet. Search in the bar above and pick the Audiobooks filter to add `.m4b` or
+          MP3 audiobooks via TorBox.
         </p>
       )}
     </div>
