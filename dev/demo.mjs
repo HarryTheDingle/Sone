@@ -1,0 +1,76 @@
+// Runs the app against a stand-in TorBox with generated tones, so no account is needed.
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+
+const PORT = 8790;
+const origin = `http://127.0.0.1:${PORT}`;
+const album = (id, name, tracks, ext = "wav") => ({
+  id,
+  name,
+  download_finished: true,
+  download_present: true,
+  files: tracks.map((track, i) => ({ id: i, name: `${name}/${String(i + 1).padStart(2, "0")} - ${track}.${ext}` })),
+});
+const items = [
+  album(1, "The Lanterns - Harbour Lights (2004) [WAV]", ["Low Tide", "Paper Boats", "The Long Pier", "Gulls at Closing Time"]),
+  album(2, "Marrow & Pine - Winter Kitchen (2019)", ["Kettle", "Frost on the Glass", "Second Helping"]),
+  album(3, "Ada Quill - Night Bus (2011)", ["Top Deck", "Request Stop"]),
+  album(4, "Ada Quill - Daylight Saving (2015)", ["Spring Forward", "Fall Back"]),
+  album(5, "Old Tapes", ["Practice Room", "Untitled"], "wma"),
+];
+items[0].files.push(
+  ...["Rain, Later Fair", "Home by Ten"].map((title, i) => ({
+    id: 10 + i,
+    name: `${items[0].name}/CD2/0${i + 1} - ${title}.wav`,
+  })),
+);
+
+function tone(seed) {
+  const rate = 8000;
+  const samples = rate * 12;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + samples * 2, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) {
+    wav.writeInt16LE(Math.sin((i / rate) * 2 * Math.PI * (220 + (seed % 12) * 30)) * 6000, 44 + i * 2);
+  }
+  return wav;
+}
+
+createServer((request, response) => {
+  const url = new URL(request.url, origin);
+  const reply = (data) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ success: true, error: null, data }));
+  if (url.pathname === "/v1/api/torrents/mylist") return reply(items);
+  if (url.pathname.endsWith("/mylist")) return reply([]);
+  if (url.pathname.endsWith("/requestdl")) {
+    return reply(`${origin}/file/${url.searchParams.get("torrent_id")}/${url.searchParams.get("file_id")}`);
+  }
+  const [, id, file] = url.pathname.match(/^\/file\/(\d+)\/(\d+)$/) ?? [];
+  if (!id) return response.writeHead(404).end();
+  const body = tone(id * 3 + Number(file));
+  const [, from, to] = request.headers.range?.match(/bytes=(\d+)-(\d*)/) ?? [];
+  const start = Number(from ?? 0);
+  const end = to ? Math.min(Number(to), body.length - 1) : body.length - 1;
+  response.writeHead(from ? 206 : 200, {
+    "Content-Type": "audio/wav",
+    "Accept-Ranges": "bytes",
+    "Content-Length": end - start + 1,
+    ...(from && { "Content-Range": `bytes ${start}-${end}/${body.length}` }),
+  });
+  response.end(body.subarray(start, end + 1));
+}).listen(PORT, "127.0.0.1", () => {
+  const vars = { TORBOX_API_URL: origin, TORBOX_API_KEY: "demo", DEV_USER_EMAIL: "demo@example.com" };
+  const args = Object.entries(vars).flatMap(([key, value]) => ["--var", `${key}:${value}`]);
+  const wrangler = spawn("npx", ["wrangler", "dev", "--port", "8787", ...args], { stdio: "inherit" });
+  wrangler.on("exit", (code) => process.exit(code ?? 0));
+});
