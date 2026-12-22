@@ -1,7 +1,7 @@
 import type { Album, CatalogAlbum } from "../shared/types";
-import { ownedAlbum, type OwnedAlbums } from "./DiscoverPage";
 import { PlayAlbumButton } from "./FreePage";
 import { HeartFullIcon, HeartIcon } from "./icons";
+import { ownedAlbum, type OwnedAlbums } from "./owned";
 import { NotLoaded } from "./Playlists";
 import { Sleeve } from "./Sleeve";
 import { useShared } from "./usePersonal";

@@ -1,31 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { SITE_NAMES } from "../shared/sites";
 import type { Album, FreeSearchResult, FreeSite } from "../shared/types";
 import { PlayIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
 import { PlayButtons } from "./Songs";
 import { messageFrom, request } from "./useLibrary";
+import { useLoaded } from "./useLoaded";
 import type { Player } from "./usePlayer";
 import { albumLink, freeAlbumLink, freeSearchLink } from "./useRoute";
 
-export const SITE_NAMES: Record<FreeSite, string> = { archive: "Internet Archive", jamendo: "Jamendo" };
-
-/** Loads something for as long as the component shows it. */
-function useLoaded<T>(url: string | null, problem: string) {
-  const [state, setState] = useState<{ url: string; data?: T; error?: string } | null>(null);
-  useEffect(() => {
-    if (!url) return;
-    let stale = false;
-    request<T>(url).then(
-      (data) => !stale && setState({ url, data }),
-      (cause) => !stale && setState({ url, error: messageFrom(cause, problem) }),
-    );
-    return () => {
-      stale = true;
-    };
-  }, [url, problem]);
-  const current = state?.url === url ? state : null;
-  return { data: current?.data, error: current?.error, loading: url !== null && !current };
-}
 
 export function FreePage({ query, albums }: { query: string; albums: Album[] }) {
   const { data, error, loading } = useLoaded<FreeSearchResult>(

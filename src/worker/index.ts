@@ -1,3 +1,5 @@
+import release from "../app/release.json";
+import type { AppRelease } from "../shared/app";
 import { applyDetails, type AlbumDetails } from "../shared/details";
 import type {
   AddDownloadRequest,
@@ -89,6 +91,7 @@ export default {
       if (mine !== undefined) return mine === null ? noContent() : json(mine);
       if (request.method !== "GET") return await change(request, url, env, auth.email);
 
+      if (url.pathname === "/api/app") return json(latestApp());
       if (url.pathname === "/api/profile") {
         return json(profileFor(auth.email));
       }
@@ -174,6 +177,11 @@ export default {
     return problem(404, "Not found.");
   },
 };
+
+/** GitHub builds a version of the phone app when release.json changes on main. */
+function latestApp(): AppRelease {
+  return { ...release, page: `https://github.com/HarryTheDingle/debridspot/releases/tag/ios-v${release.version}` };
+}
 
 function profileFor(email: string): UserProfile {
   const local = email.split("@")[0] ?? email;

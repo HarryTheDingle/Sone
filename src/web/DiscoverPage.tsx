@@ -14,6 +14,7 @@ import type {
 import { AudiobookSearchResults } from "./AudiobooksPage";
 import { CheckIcon, MoreIcon, PlayIcon, PlusIcon } from "./icons";
 import { Sleeve } from "./Sleeve";
+import { albumKey, ownedLookup } from "./owned";
 import { messageFrom, request } from "./useLibrary";
 import { useShared } from "./usePersonal";
 import type { Player } from "./usePlayer";
@@ -1175,29 +1176,6 @@ function easynewsToSong(
     edited: false,
   };
   return { album, track };
-}
-
-export type OwnedAlbums = Map<string, Album>;
-
-export function ownedLookup(albums: Album[]): OwnedAlbums {
-  const map = new Map<string, Album>();
-  for (const album of albums) {
-    map.set(albumKey(album.artist, album.title), album);
-  }
-  return map;
-}
-
-export function ownedAlbum(owned: OwnedAlbums, album: { artist: string | null; title: string }): Album | undefined {
-  return owned.get(albumKey(album.artist, album.title));
-}
-
-function albumKey(artist: string | null, title: string): string {
-  const clean = (s: string | null) =>
-    (s ?? "")
-      .normalize("NFKD")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, "");
-  return `${clean(artist)}::${clean(title)}`;
 }
 
 function formatMs(ms: number | null): string {
