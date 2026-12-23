@@ -1,4 +1,4 @@
 {
-  "version": "1.1.3",
-  "notes": "Adds synced EPUB Read Along mode for audiobooks (auto-links TorBox EPUBs, searches TorBox for EPUBs, or imports .epub files from your phone) and fixes the Resume button timestamp layout."
+  "version": "1.1.4",
+  "notes": "Fixes a crash that caused a black screen when typing in Search."
 }

@@ -90,6 +90,8 @@ function EverywhereResults({ query, settled }: { query: string; settled: string 
     "Couldn't search free music.",
   );
 
+  const have = useMemo(() => new Set(albums.map((a) => a.id)), [albums]);
+
   if (!local) {
     return (
       <div className="lines">
@@ -109,7 +111,6 @@ function EverywhereResults({ query, settled }: { query: string; settled: string 
   const catTracks = catalogue.data?.tracks ?? [];
   const foundBooks = books.data?.books ?? [];
   const freeAlbums = free.data?.albums ?? [];
-  const have = useMemo(() => new Set(albums.map((a) => a.id)), [albums]);
 
   const anyLocal = local.artists.length > 0 || local.albums.length > 0 || local.songs.length > 0;
   const anyRemote =
