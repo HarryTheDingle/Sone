@@ -81,6 +81,20 @@ function cleanItunesTitle(name: string): string {
   return name.replace(/\s*\((?:Unabridged|Abridged)\)\s*$/i, "").trim();
 }
 
+const SMALL_WORDS = new Set(["a", "an", "and", "book", "in", "of", "on", "the", "to"]);
+
+function titleWords(title: string): Set<string> {
+  const plain = title.normalize("NFKD").replace(/[\p{M}'’]/gu, "").toLowerCase();
+  return new Set(plain.split(/[^\p{L}\p{N}]+/u).filter((word) => word && !SMALL_WORDS.has(word)));
+}
+
+/** The searches always answer with something, so check it's the book that was asked for. */
+function isSameBook(asked: string, found: string): boolean {
+  const [a, b] = [titleWords(asked), titleWords(found)];
+  const shared = [...a].filter((word) => b.has(word)).length;
+  return shared > 0 && shared >= Math.min(a.size, b.size) / 2;
+}
+
 /**
  * Looks up clean title, author, year, and high-res cover art for an audiobook
  * using Apple's free iTunes Audiobooks API first, falling back to Open Library.
@@ -104,7 +118,8 @@ export async function findAudiobook(
     const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
     if (res.ok) {
       const data = (await res.json()) as { results?: ItunesAudiobook[] };
-      const best = data.results?.find((r) => r.collectionName && (r.artworkUrl100 || r.artworkUrl60)) ?? data.results?.[0];
+      const matches = data.results?.filter((r) => r.collectionName && isSameBook(cleanedTitle, r.collectionName));
+      const best = matches?.find((r) => r.artworkUrl100 || r.artworkUrl60) ?? matches?.[0];
       if (best?.collectionName) {
         const rawArt = best.artworkUrl100 ?? best.artworkUrl60 ?? null;
         const artUrl = rawArt ? rawArt.replace(/100x100bb|60x60bb/i, "600x600bb") : null;
@@ -123,7 +138,7 @@ export async function findAudiobook(
 
   // 2. Fallback: Open Library
   try {
-    const books = await searchOpenLibrary(term, 5);
+    const books = (await searchOpenLibrary(term, 5)).filter((b) => isSameBook(cleanedTitle, b.title));
     const best = books.find((b) => b.artUrl) ?? books[0];
     if (best) {
       return {

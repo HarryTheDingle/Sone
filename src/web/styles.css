@@ -103,10 +103,8 @@ ul, ol { list-style: none; padding: 0; }
   letter-spacing: -0.02em;
 }
 
-.brand-dot {
-  color: var(--green);
-  display: grid;
-  place-items: center;
+.brand .logo {
+  width: 34px;
 }
 
 .nav-list {

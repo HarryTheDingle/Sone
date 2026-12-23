@@ -1,4 +1,4 @@
-import { Logo } from "./Logo";
+import { Logo } from "../web/Logo";
 
 export function SignIn({ onSignIn }: { onSignIn(): void }) {
   return (

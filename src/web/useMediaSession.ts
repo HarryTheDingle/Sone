@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { buildMediaMetadata } from "../shared/media";
 import type { Player } from "./usePlayer";
 
-const DEFAULT_TITLE = "DebridSpot";
+const DEFAULT_TITLE = "Sone";
 
 /** Publishes track info, artwork, playback state, and transport controls via the Media Session API. */
 export function useMediaSession(player: Player) {
