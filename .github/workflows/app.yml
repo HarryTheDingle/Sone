@@ -43,6 +43,22 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/main ] && ! gh release view "v$version" > /dev/null 2>&1; then
             echo "is-new=true" >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/setup-node@v5
+        if: github.event_name == 'pull_request' || steps.find.outputs.is-new == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build the pages once
+        if: github.event_name == 'pull_request' || steps.find.outputs.is-new == 'true'
+        run: |
+          npm ci --prefer-offline
+          npm run app:build
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request' || steps.find.outputs.is-new == 'true'
+        with:
+          name: dist-app
+          path: dist-app
+          retention-days: 1
 
   # GitHub's Macs can take a while to come free, so main only builds what it's going to publish. The Intel
   # ones are usually free sooner.
@@ -54,25 +70,45 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist-app
+          path: dist-app
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - name: Build the pages
+      - name: Cache node_modules
+        id: nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Sync iOS project
         run: |
-          npm ci
-          npm run app:build
+          if [ "${{ steps.nm.outputs.cache-hit }}" != "true" ]; then
+            npm ci --prefer-offline
+          fi
           npx cap sync ios
+      - name: Cache Xcode build & Swift packages
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: xcode-${{ runner.os }}-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'ios/App/App.xcodeproj/project.pbxproj', 'package-lock.json') }}
+          restore-keys: |
+            xcode-${{ runner.os }}-
       - name: Build the app
         run: |
           set -o pipefail
           xcodebuild build \
             -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             MARKETING_VERSION="${{ needs.version.outputs.version }}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | xcbeautify --renderer github-actions
-          mkdir Payload
+          mkdir -p Payload
+          rm -rf Payload/App.app Sone.ipa
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           zip -qry Sone.ipa Payload
       - name: Describe it for sideloading apps
@@ -104,6 +140,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist-app
+          path: dist-app
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -113,10 +153,17 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - name: Build the pages
+      - name: Cache node_modules
+        id: nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Sync Android project
         run: |
-          npm ci
-          npm run app:build
+          if [ "${{ steps.nm.outputs.cache-hit }}" != "true" ]; then
+            npm ci --prefer-offline
+          fi
           npx cap sync android
       - name: Fetch the signing key
         if: needs.version.outputs.is-new
@@ -141,7 +188,7 @@ jobs:
       - name: Build the app
         working-directory: android
         run: |
-          ./gradlew assembleRelease -PsoneVersion="${{ needs.version.outputs.version }}" -PsoneBuild="${{ github.run_number }}"
+          ./gradlew assembleRelease --build-cache -PsoneVersion="${{ needs.version.outputs.version }}" -PsoneBuild="${{ github.run_number }}"
           cp app/build/outputs/apk/release/*.apk ../Sone.apk
       - uses: actions/upload-artifact@v6
         with:
