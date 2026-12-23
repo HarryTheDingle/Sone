@@ -1,4 +1,4 @@
 {
-  "version": "1.0.1",
-  "notes": "New versions now reach your iPhone through a source, and install from inside the app on Android."
+  "version": "1.1.1",
+  "notes": "Play & stream via Easynews and add albums or audiobooks via TorBox directly in the Sone phone app, plus stricter audiobook title matching and automatic cleanup of mismatched book names. New versions now reach your iPhone through a source, and install from inside the app on Android."
 }

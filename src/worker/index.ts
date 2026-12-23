@@ -13,7 +13,7 @@ import type {
 } from "../shared/types";
 import { lookUp, profileStore, saveEdit, store, type AlbumsEnv } from "./albums";
 import { searchApibay, type ApibayEnv } from "./apibay";
-import { searchAudiobookTorrents, searchOpenLibrary } from "./audiobooks";
+import { isSameBook, searchAudiobookTorrents, searchOpenLibrary } from "./audiobooks";
 import { authenticate, type AuthEnv } from "./auth";
 import {
   getDeezerAlbumDetail,
@@ -357,7 +357,11 @@ async function library(env: Env, fresh: boolean, email: string, showAll = false)
 
   const rawAlbums = [...free, ...torboxAlbums, ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
     const saved = details[album.id];
-    return saved ? applyDetails(album, saved) : album;
+    const staleBookMatch =
+      saved?.kind === "match" &&
+      (album.kind === "audiobook" || saved.mediaKind === "audiobook") &&
+      !isSameBook(album.title, saved.title);
+    return saved && !staleBookMatch ? applyDetails(album, saved) : album;
   });
   return { albums: sortAlbums(collateAlbums(rawAlbums)) };
 }
