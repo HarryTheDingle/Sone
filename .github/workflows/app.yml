@@ -103,7 +103,11 @@ jobs:
         run: |
           # Android only installs an update signed with the same key as the app it replaces. The key is kept
           # in a draft release, which only people who can change this repository can see.
-          if ! gh release download android-key --dir "$RUNNER_TEMP" 2> /dev/null; then
+          # Only make one when the list of releases has none: a failed download must stop the build instead.
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qx android-key <<< "$releases"; then
+            gh release download android-key --dir "$RUNNER_TEMP"
+          else
             openssl rand -hex 24 > "$RUNNER_TEMP/password"
             keytool -genkeypair -keystore "$RUNNER_TEMP/sone.jks" -alias sone -keyalg RSA -keysize 4096 -validity 18000 \
               -dname "CN=Sone" -storepass:file "$RUNNER_TEMP/password" -keypass:file "$RUNNER_TEMP/password"
