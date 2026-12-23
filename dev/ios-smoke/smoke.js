@@ -1,6 +1,9 @@
 // Temporary: drives the app in the simulator and reports to runner.mjs.
 (() => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // The Android emulator draws without a graphics chip, so everything takes longer there.
+  const slow = /Android/.test(navigator.userAgent) ? 3 : 1;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const wait = (ms) => pause(ms * slow);
   const report = async (kind, data) => {
     try { await fetch("http://localhost:8791/" + kind, { method: "POST", mode: "no-cors", body: JSON.stringify(data) }); } catch (e) { document.title = String(e); }
   };
@@ -10,7 +13,7 @@
   const visible = (el) => !el.closest("[inert], [hidden]") && el.getClientRects().length > 0;
   const find = (label) => [...document.querySelectorAll("button")].filter(visible).find((b) => (b.getAttribute("aria-label") || b.textContent).trim().startsWith(label));
   const until = async (what, test, ms = 15000) => {
-    for (let t = 0; t < ms; t += 200) { const v = await test(); if (v) return v; await wait(200); }
+    for (const end = Date.now() + ms * slow; Date.now() < end; ) { const v = await test(); if (v) return v; await pause(200); }
     throw new Error("Timed out: " + what);
   };
   const press = async (label) => { const b = await until("button " + label, () => find(label)); b.click(); await wait(700); };
@@ -31,12 +34,14 @@
     await wait(1500); await shot("album");
     await press("Play");
     const s = await until("playing", async () => { const s = await state(); return s.playing && !s.loading && s.time > 1 && s; });
-    await check("plays, duration " + s.duration, s.duration > 10 && s.duration < 14);
+    await check("plays, duration " + s.duration, s.duration > 10);
     await press("Open the player"); await wait(600); await shot("player");
-    await Sone().seek({ time: 8 }); await wait(500);
-    await check("seeks " + (await state()).time, (await state()).time >= 8);
-    const key = (await state()).key;
+    const { key, duration } = await state();
+    await Sone().seek({ time: duration - 4 }); await pause(500);
+    const sought = await state();
+    await check("seeks " + sought.time, sought.time >= duration - 4 || sought.key > key);
     await until("next song by itself", async () => (await state()).key === key + 1 && (await state()).time > 0.5, 12000);
+    await wait(500);
     await check("moved on, page shows " + document.querySelector(".full-names strong").textContent, document.querySelector(".full-names strong").textContent === "Frost on the Glass");
     await press("Queue"); await shot("queue"); await press("Queue");
     await Sone().setRate({ rate: 1.5 }); await wait(800); await check("rate", (await state()).rate === 1.5); await Sone().setRate({ rate: 1 });
@@ -67,6 +72,7 @@
     }
     await press("Home"); await press("Winter Kitchen"); await press("Shuffle");
     await until("playing for background", async () => (await state()).time > 1);
+    await Sone().seek({ time: (await state()).duration - 8 }); await pause(700);
     localStorage.setItem("smoke", "2");
     localStorage.setItem("before", JSON.stringify(await state()));
     await report("background", 1);

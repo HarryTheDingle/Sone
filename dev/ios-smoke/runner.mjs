@@ -24,6 +24,7 @@ const log = (text) => { console.log(text); appendFileSync("shots/log.txt", text 
 // The demo website, moved to another port and with a real audiobook file in it.
 writeFileSync("dev/demo-smoke.mjs", readFileSync("dev/demo.mjs", "utf8")
   .replaceAll("8787", "8777")
+  .replace("rate * 12;", PHONE === "ios" ? "rate * 12;" : "rate * 60;")
   .replace("const body = tone(id * 3 + Number(file));", `const body = id === "7" ? (await import("node:fs")).readFileSync("dev/ios-smoke/files/a.m4b") : tone(id * 3 + Number(file));`)
   .replace("createServer((request, response) => {", "createServer(async (request, response) => {"));
 
@@ -32,7 +33,7 @@ let isOff = false;
 let isGuarded = false;
 const stop = () => { isOff = true; try { process.kill(-demo.pid); } catch {} };
 const finish = () => { stop(); process.exit(0); };
-setTimeout(() => { log("FAIL ran out of time"); phone.shot("timeout"); finish(); }, 7 * 60_000);
+setTimeout(() => { log("FAIL ran out of time"); phone.shot("timeout"); finish(); }, (PHONE === "ios" ? 7 : 12) * 60_000);
 
 // Stands where Cloudflare Access does: without the token, pages go to a sign-in page and calls are refused.
 createServer((incoming, response) => {

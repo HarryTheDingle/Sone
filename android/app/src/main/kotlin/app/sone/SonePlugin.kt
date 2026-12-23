@@ -30,14 +30,18 @@ class SonePlugin : Plugin() {
     private var connection: ListenableFuture<MediaController>? = null
     private var isShown = false
 
+    private val onPlayer = { if (isShown) notifyListeners("player", playerState()) }
+    private val onSignedOut = { notifyListeners("signedOut", JSObject()) }
+    private val onDownload = { id: String, change: Map<String, Any> ->
+        notifyListeners("download", JSObject().put("id", id).also { for ((name, value) in change) it.put(name, value) })
+    }
+
     override fun load() {
         connection = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
-        Player.onChange = { if (isShown) notifyListeners("player", playerState()) }
-        Downloads.onChange = { id, change ->
-            notifyListeners("download", JSObject().put("id", id).also { for ((name, value) in change) it.put(name, value) })
-        }
+        Player.onChange = onPlayer
+        Downloads.onChange = onDownload
         Downloads.resume()
-        Server.onSignedOut = { notifyListeners("signedOut", JSObject()) }
+        Server.onSignedOut = onSignedOut
         activity.onBackPressedDispatcher.addCallback(
             activity,
             object : OnBackPressedCallback(true) {
@@ -59,9 +63,10 @@ class SonePlugin : Plugin() {
 
     override fun handleOnDestroy() {
         connection?.let(MediaController::releaseFuture)
-        Player.onChange = null
-        Downloads.onChange = null
-        Server.onSignedOut = null
+        // If the app has been opened again already, the new pages are the ones listening.
+        if (Player.onChange === onPlayer) Player.onChange = null
+        if (Downloads.onChange === onDownload) Downloads.onChange = null
+        if (Server.onSignedOut === onSignedOut) Server.onSignedOut = null
     }
 
     // The website
