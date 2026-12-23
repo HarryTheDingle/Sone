@@ -44,11 +44,12 @@ jobs:
             echo "is-new=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # Macs use up GitHub's free minutes ten times faster, so main only builds what it's going to publish.
+  # GitHub's Macs can take a while to come free, so main only builds what it's going to publish. The Intel
+  # ones are usually free sooner.
   iphone:
     needs: version
     if: github.event_name == 'pull_request' || needs.version.outputs.is-new
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
