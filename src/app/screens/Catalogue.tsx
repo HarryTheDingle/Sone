@@ -5,6 +5,7 @@ import type {
   CatalogAlbum,
   CatalogAlbumDetail,
   CatalogArtistDetail,
+  CatalogBook,
   CatalogTrack,
   EasynewsRelease,
   FreeSite,
@@ -18,11 +19,11 @@ import { messageFrom, request } from "../../web/useLibrary";
 import { useLoaded } from "../../web/useLoaded";
 import type { Song } from "../../web/useQueue";
 import { useShared } from "../context";
-import { CheckIcon, ExternalIcon, MoreIcon, PlayIcon, PlusIcon, WishFullIcon, WishIcon } from "../icons";
+import { BookIcon, CheckIcon, ExternalIcon, MoreIcon, PlayIcon, PlusIcon, WishFullIcon, WishIcon } from "../icons";
 import { SongSheet } from "../menus";
 import { native } from "../native";
 import { PlayBar, songCount, SongRow, songsOf } from "../songs";
-import { BackHeader, Cover, count, Loading, Round, Section, tap } from "../ui";
+import { BackHeader, Cover, count, Loading, Round, Row, Section, tap } from "../ui";
 import { Tinted, Unlit } from "./AlbumScreen";
 import { CatalogueGrid } from "./Search";
 
@@ -379,6 +380,148 @@ function CatalogueAlbumPage({ album, tracks }: { album: CatalogAlbum; tracks: Ca
           );
         })}
       </ol>
+    </Tinted>
+  );
+}
+
+interface AudiobookSearchResponse {
+  query: string;
+  books: CatalogBook[];
+  torrents: TorrentRelease[];
+  easynews: EasynewsRelease[];
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+export function CatalogueBook({ book }: { book: CatalogBook }) {
+  const { library, nav, owned, say } = useShared();
+  const [adding, setAdding] = useState<Record<string, boolean>>({});
+  const [added, setAdded] = useState<Record<string, boolean>>({});
+
+  const query = [book.author, book.title].filter(Boolean).join(" ");
+  const { data, error, loading } = useLoaded<AudiobookSearchResponse>(
+    query ? `/api/audiobooks/search?q=${encodeURIComponent(query)}` : null,
+    "Couldn't check audiobook releases.",
+  );
+
+  const torrents = useMemo(
+    () => (data?.torrents ? [...data.torrents].sort((a, b) => rankTorrent(b) - rankTorrent(a)) : []),
+    [data],
+  );
+  const best = torrents[0] ?? null;
+
+  const mine = ownedAlbum(owned, { title: book.title, artist: book.author });
+  const lit: Album = {
+    id: `book-${book.id}`,
+    title: book.title,
+    artist: book.author,
+    year: book.year,
+    artUrls: book.artUrl ? [book.artUrl] : [],
+    tracks: [],
+    download: null,
+    needsLookup: false,
+    edited: false,
+    kind: "audiobook",
+  };
+
+  async function addRelease(release: TorrentRelease) {
+    if (!release.magnet || adding[release.id] || added[release.id]) return;
+    setAdding((s) => ({ ...s, [release.id]: true }));
+    try {
+      const res = await request<AddDownloadResult>("/api/torbox/add", "POST", {
+        type: "torrent",
+        magnet: release.magnet,
+        name: release.title,
+      });
+      setAdded((s) => ({ ...s, [release.id]: true }));
+      say(res.detail || "Added audiobook to TorBox.");
+      void library.reload(true);
+    } catch (cause) {
+      say(messageFrom(cause, "Couldn't add audiobook to TorBox."));
+    } finally {
+      setAdding((s) => ({ ...s, [release.id]: false }));
+    }
+  }
+
+  return (
+    <Tinted album={lit}>
+      <BackHeader title={book.title} />
+      <div className="hero">
+        <Cover album={lit} />
+        <h1>{book.title}</h1>
+        {book.author && <p className="hero-artist">{book.author}</p>}
+        <p className="hero-detail">{["Audiobook", book.year].filter(Boolean).join(", ")}</p>
+      </div>
+      <div className="play-bar">
+        {mine ? (
+          <button type="button" className="capsule" onClick={() => nav.go({ page: "album", id: mine.id })}>
+            <CheckIcon />
+            Open in your library
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="capsule"
+            disabled={!best?.magnet || Boolean(best && (adding[best.id] || added[best.id]))}
+            onClick={() => {
+              if (!best) return;
+              tap();
+              void addRelease(best);
+            }}
+          >
+            {best && added[best.id] ? <CheckIcon /> : <PlusIcon />}
+            {best && added[best.id]
+              ? "Added to library"
+              : best && adding[best.id]
+                ? "Adding…"
+                : best
+                  ? best.cached
+                    ? "Add audiobook (Instant)"
+                    : "Add audiobook"
+                  : loading
+                    ? "Checking TorBox…"
+                    : "No TorBox release found"}
+          </button>
+        )}
+      </div>
+
+      {loading && <Loading>Finding audiobook releases…</Loading>}
+      {error && <p className="problem" role="alert">{error}</p>}
+
+      {torrents.length > 0 && (
+        <Section title={`TorBox releases (${torrents.length})`}>
+          <div className="lines">
+            {torrents.slice(0, 15).map((release) => {
+              const isAdded = Boolean(added[release.id]);
+              const isAdding = Boolean(adding[release.id]);
+              return (
+                <Row
+                  key={release.id}
+                  icon={<BookIcon />}
+                  title={release.title}
+                  detail={[release.cached ? "Instant" : null, release.format, formatBytes(release.sizeBytes), `${release.seeders} seeders`].filter(Boolean).join(" · ")}
+                  value={isAdded ? "Added" : isAdding ? "Adding…" : "Add"}
+                  disabled={!release.magnet || isAdded || isAdding}
+                  onClick={() => {
+                    tap();
+                    void addRelease(release);
+                  }}
+                />
+              );
+            })}
+          </div>
+        </Section>
+      )}
     </Tinted>
   );
 }

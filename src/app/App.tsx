@@ -12,7 +12,7 @@ import { NowPlaying } from "./NowPlaying";
 import { TABS, useNav, type Route, type Tab } from "./routes";
 import { AlbumScreen } from "./screens/AlbumScreen";
 import { Books } from "./screens/Books";
-import { CatalogueAlbum, CatalogueArtist, FreeAlbum } from "./screens/Catalogue";
+import { CatalogueAlbum, CatalogueArtist, CatalogueBook, FreeAlbum } from "./screens/Catalogue";
 import { Home } from "./screens/Home";
 import { Albums, Artist, Artists, Library, Liked, PlaylistScreen, SavedScreen, Wishlist } from "./screens/Library";
 import { Search } from "./screens/Search";
@@ -229,7 +229,7 @@ function Listening({ isExpired, recentIds, accent, setAccent, signIn, signOut }:
 }
 
 /** Screens lit by a cover instead of the chosen colour. */
-const LIT = new Set<Route["page"]>(["album", "catalogue-album", "free-album"]);
+const LIT = new Set<Route["page"]>(["album", "catalogue-album", "catalogue-book", "free-album"]);
 
 function Screen({ route }: { route: Route }) {
   switch (route.page) {
@@ -249,6 +249,7 @@ function Screen({ route }: { route: Route }) {
     case "settings": return <Settings />;
     case "catalogue-artist": return <CatalogueArtist id={route.id} />;
     case "catalogue-album": return <CatalogueAlbum id={route.id} />;
+    case "catalogue-book": return <CatalogueBook book={route.book} />;
     case "free-album": return <FreeAlbum site={route.site} id={route.id} />;
   }
 }

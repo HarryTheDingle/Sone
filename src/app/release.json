@@ -1,4 +1,4 @@
 {
-  "version": "1.1.1",
-  "notes": "Publishes an iPhone BariStore/AltStore/SideStore source.json with each release, wires TorBox & Easynews streaming/adding into the Sone phone app, and fixes mismatched audiobook titles."
+  "version": "1.1.2",
+  "notes": "Unified Search now searches your library, music catalog, audiobooks, and free music automatically at once, and tapping an audiobook opens its detail page with TorBox releases and one-tap adding."
 }
