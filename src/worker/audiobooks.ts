@@ -88,11 +88,22 @@ function titleWords(title: string): Set<string> {
   return new Set(plain.split(/[^\p{L}\p{N}]+/u).filter((word) => word && !SMALL_WORDS.has(word)));
 }
 
-/** The searches always answer with something, so check it's the book that was asked for. */
-function isSameBook(asked: string, found: string): boolean {
-  const [a, b] = [titleWords(asked), titleWords(found)];
+/** The searches always answer with something, so check it's actually the book that was asked for. */
+export function isSameBook(asked: string, found: string): boolean {
+  const a = titleWords(cleanBookQuery(asked));
+  const b = titleWords(cleanItunesTitle(found));
+  if (a.size === 0 || b.size === 0) return false;
   const shared = [...a].filter((word) => b.has(word)).length;
-  return shared > 0 && shared >= Math.min(a.size, b.size) / 2;
+  // Most of the asked title's meaningful words must appear in the match, and at least half of the match's words.
+  return shared > 0 && shared >= Math.ceil(a.size * 0.6) && shared >= Math.ceil(b.size * 0.5);
+}
+
+function sameAuthor(asked: string | null, found: string | null | undefined): boolean {
+  if (!asked || !found) return false;
+  const a = titleWords(asked);
+  const b = titleWords(found);
+  if (a.size === 0 || b.size === 0) return false;
+  return [...a].some((w) => b.has(w));
 }
 
 /**
@@ -113,13 +124,15 @@ export async function findAudiobook(
     const url = new URL("https://itunes.apple.com/search");
     url.searchParams.set("media", "audiobook");
     url.searchParams.set("entity", "audiobook");
-    url.searchParams.set("limit", "5");
+    url.searchParams.set("limit", "10");
     url.searchParams.set("term", term);
     const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
     if (res.ok) {
       const data = (await res.json()) as { results?: ItunesAudiobook[] };
-      const matches = data.results?.filter((r) => r.collectionName && isSameBook(cleanedTitle, r.collectionName));
-      const best = matches?.find((r) => r.artworkUrl100 || r.artworkUrl60) ?? matches?.[0];
+      const matches = (data.results ?? []).filter((r) => r.collectionName && isSameBook(cleanedTitle, r.collectionName));
+      const authorMatches = cleanedArtist ? matches.filter((r) => sameAuthor(cleanedArtist, r.artistName)) : matches;
+      const pool = authorMatches.length > 0 ? authorMatches : cleanedArtist ? [] : matches;
+      const best = pool.find((r) => r.artworkUrl100 || r.artworkUrl60) ?? pool[0];
       if (best?.collectionName) {
         const rawArt = best.artworkUrl100 ?? best.artworkUrl60 ?? null;
         const artUrl = rawArt ? rawArt.replace(/100x100bb|60x60bb/i, "600x600bb") : null;
@@ -138,8 +151,10 @@ export async function findAudiobook(
 
   // 2. Fallback: Open Library
   try {
-    const books = (await searchOpenLibrary(term, 5)).filter((b) => isSameBook(cleanedTitle, b.title));
-    const best = books.find((b) => b.artUrl) ?? books[0];
+    const matches = (await searchOpenLibrary(term, 10)).filter((b) => isSameBook(cleanedTitle, b.title));
+    const authorMatches = cleanedArtist ? matches.filter((b) => sameAuthor(cleanedArtist, b.author)) : matches;
+    const pool = authorMatches.length > 0 ? authorMatches : cleanedArtist ? [] : matches;
+    const best = pool.find((b) => b.artUrl) ?? pool[0];
     if (best) {
       return {
         title: best.title,

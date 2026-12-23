@@ -1,7 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import type { CatalogAlbum, DiscoverSearchResult, FreeSearchResult } from "../../shared/types";
+import type { AddDownloadResult, CatalogAlbum, CatalogBook, DiscoverSearchResult, EasynewsRelease, FreeSearchResult, TorrentRelease } from "../../shared/types";
 import { SITE_NAMES } from "../../shared/sites";
 import { search } from "../../web/search";
+import { messageFrom, request } from "../../web/useLibrary";
 import { useLoaded } from "../../web/useLoaded";
 import { ownedAlbum } from "../../web/owned";
 import { useShared } from "../context";
@@ -9,16 +10,18 @@ import { ArtistIcon, BookIcon, CloseIcon, DiscIcon, HeartIcon, SearchIcon, WishF
 import { AlbumTile, SongList } from "../songs";
 import { Cover, count, Empty, Loading, Round, Row, Section, Segments, TabHeader, tap } from "../ui";
 
-type Where = "library" | "catalogue" | "free";
+type Where = "library" | "catalogue" | "books" | "free";
 const PLACES = [
-  { value: "library", label: "Your library" },
-  { value: "catalogue", label: "Everything" },
-  { value: "free", label: "Free music" },
+  { value: "library", label: "Library" },
+  { value: "catalogue", label: "Music" },
+  { value: "books", label: "Books" },
+  { value: "free", label: "Free" },
 ] as const;
 
 const PLACEHOLDERS: Record<Where, string> = {
   library: "Songs, albums, artists, audiobooks",
   catalogue: "Any artist, album or song",
+  books: "Audiobook title or author",
   free: "Artist, venue or city",
 };
 
@@ -56,6 +59,7 @@ export function Search() {
       <Segments label="Where to look" options={PLACES} value={where} onChange={setWhere} />
       {where === "library" && <InLibrary query={query} onLookEverywhere={() => setWhere("catalogue")} />}
       {where === "catalogue" && <InCatalogue query={settled} />}
+      {where === "books" && <InAudiobooks query={settled} onPick={(q) => setText(q)} />}
       {where === "free" && <InFree query={settled} />}
     </div>
   );
@@ -267,5 +271,100 @@ function InFree({ query }: { query: string }) {
         ))}
       </div>
     </Section>
+  );
+}
+
+interface AudiobookSearchResponse {
+  query: string;
+  books: CatalogBook[];
+  torrents: TorrentRelease[];
+  easynews: EasynewsRelease[];
+}
+
+function InAudiobooks({ query, onPick }: { query: string; onPick(q: string): void }) {
+  const { library, say } = useShared();
+  const { data, error, loading } = useLoaded<AudiobookSearchResponse>(
+    query ? `/api/audiobooks/search?q=${encodeURIComponent(query)}` : null,
+    "Couldn't search audiobooks.",
+  );
+  const [adding, setAdding] = useState<Record<string, boolean>>({});
+  const [added, setAdded] = useState<Record<string, boolean>>({});
+
+  if (!query) {
+    return (
+      <Empty title="Find an audiobook">
+        <p>Search by title or author to add M4B or MP3 audiobooks straight to your TorBox library.</p>
+      </Empty>
+    );
+  }
+  if (loading) return <Loading>Searching audiobooks…</Loading>;
+  if (!data) return <p className="problem" role="alert">{error}</p>;
+  if (!data.books.length && !data.torrents.length) return <Empty title={`No audiobooks match “${query}”`} />;
+
+  async function addBook(release: TorrentRelease) {
+    if (!release.magnet || adding[release.id] || added[release.id]) return;
+    setAdding((s) => ({ ...s, [release.id]: true }));
+    try {
+      const res = await request<AddDownloadResult>("/api/torbox/add", "POST", {
+        type: "torrent",
+        magnet: release.magnet,
+        name: release.title,
+      });
+      setAdded((s) => ({ ...s, [release.id]: true }));
+      say(res.detail || "Added audiobook to TorBox.");
+      void library.reload(true);
+    } catch (cause) {
+      say(messageFrom(cause, "Couldn't add audiobook."));
+    } finally {
+      setAdding((s) => ({ ...s, [release.id]: false }));
+    }
+  }
+
+  return (
+    <>
+      {data.books.length > 0 && (
+        <Section title="Books">
+          <ul className="grid">
+            {data.books.slice(0, 8).map((book) => (
+              <li key={book.id}>
+                <button
+                  type="button"
+                  className="tile"
+                  onClick={() => onPick([book.author, book.title].filter(Boolean).join(" "))}
+                >
+                  <Cover album={{ title: book.title, artist: book.author, artUrls: book.artUrl ? [book.artUrl] : [] }} />
+                  <strong>{book.title}</strong>
+                  <span>{[book.author, book.year].filter(Boolean).join(", ") || "Audiobook"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {data.torrents.length > 0 && (
+        <Section title={`TorBox releases (${data.torrents.length})`}>
+          <div className="lines">
+            {data.torrents.slice(0, 12).map((release) => {
+              const isAdded = Boolean(added[release.id]);
+              const isAdding = Boolean(adding[release.id]);
+              return (
+                <Row
+                  key={release.id}
+                  icon={<BookIcon />}
+                  title={release.title}
+                  detail={[release.cached ? "Instant" : null, release.format, `${release.seeders} seeders`].filter(Boolean).join(" · ")}
+                  value={isAdded ? "Added" : isAdding ? "Adding…" : "Add"}
+                  disabled={!release.magnet || isAdded || isAdding}
+                  onClick={() => {
+                    tap();
+                    void addBook(release);
+                  }}
+                />
+              );
+            })}
+          </div>
+        </Section>
+      )}
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import type { AlbumDetails } from "../shared/details";
-import { findAudiobook } from "./audiobooks";
+import { findAudiobook, isSameBook } from "./audiobooks";
 import { BadRequest, fields, text } from "./input";
 import { findAlbum, type MusicBrainzEnv } from "./musicbrainz";
 import type { LibraryStore } from "./store";
@@ -22,19 +22,21 @@ export async function lookUp(env: AlbumsEnv, input: Record<string, unknown>): Pr
 
   // Someone may have edited the album during the lookup. Their names always win.
   const saved = await store(env).get(id);
-  if (saved && !(saved.artPending && saved.title === title && saved.artist === artist)) return saved;
-  const details: AlbumDetails = saved
-    ? { ...saved, artUrl: match?.artUrl ?? null, artPending: false }
-    : {
-        kind: match ? "match" : "none",
-        title: match?.title ?? title,
-        artist: match ? match.artist : artist,
-        year: match?.year ?? null,
-        artUrl: match?.artUrl ?? null,
-        artPending: false,
-        trackTitles: {},
-        ...(isAudiobook ? { mediaKind: "audiobook" as const } : {}),
-      };
+  const staleBookMatch = saved?.kind === "match" && isAudiobook && !isSameBook(title, saved.title);
+  if (saved && !staleBookMatch && !(saved.artPending && saved.title === title && saved.artist === artist)) return saved;
+  const details: AlbumDetails =
+    saved && !staleBookMatch
+      ? { ...saved, artUrl: match?.artUrl ?? null, artPending: false }
+      : {
+          kind: match ? "match" : "none",
+          title: match?.title ?? title,
+          artist: match ? match.artist : artist,
+          year: match?.year ?? null,
+          artUrl: match?.artUrl ?? null,
+          artPending: false,
+          trackTitles: {},
+          ...(isAudiobook ? { mediaKind: "audiobook" as const } : {}),
+        };
   await store(env).save(id, details);
   return details;
 }
