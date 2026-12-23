@@ -72,10 +72,27 @@ jobs:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           zip -qry Sone.ipa Payload
+      - name: Describe it for sideloading apps
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # Sideloading apps find each new version in source.json. Its address always leads to the newest
+          # release's copy, so it only has to list the version it comes with.
+          jq --slurpfile release src/app/release.json \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Sone.ipa" \
+            --arg build "$GITHUB_RUN_NUMBER" --arg date "$(date -u +%FT%TZ)" \
+            --arg sha256 "$(shasum -a 256 Sone.ipa | cut -d ' ' -f 1)" --argjson size "$(wc -c < Sone.ipa)" \
+            --arg ios "$(plutil -extract MinimumOSVersion raw Payload/App.app/Info.plist)" \
+            '.apps[0].versions = [{
+              version: $release[0].version, buildVersion: $build, date: $date, localizedDescription: $release[0].notes,
+              downloadURL: $url, size: $size, sha256: $sha256, minOSVersion: $ios
+            }]' ios/source.json | tee source.json
       - uses: actions/upload-artifact@v6
         with:
-          name: Sone.ipa
-          path: Sone.ipa
+          name: iPhone
+          path: |
+            Sone.ipa
+            source.json
           retention-days: 3
 
   android:
@@ -138,7 +155,11 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           merge-multiple: true
-      - run: |
+      - name: Publish
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
           jq -r .notes src/app/release.json > notes.txt
-          gh release create "v${{ needs.version.outputs.version }}" Sone.ipa Sone.apk --target "$GITHUB_SHA" \
-            --title "Sone ${{ needs.version.outputs.version }}" --notes-file notes.txt
+          printf '\niPhone source: https://github.com/%s/releases/latest/download/source.json\n' "$GITHUB_REPOSITORY" >> notes.txt
+          gh release create "v$VERSION" Sone.ipa Sone.apk source.json --target "$GITHUB_SHA" \
+            --title "Sone $VERSION" --notes-file notes.txt

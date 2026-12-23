@@ -1,0 +1,21 @@
+{
+  "name": "Sone",
+  "identifier": "app.sone.source",
+  "subtitle": "Your music and audiobooks",
+  "iconURL": "https://raw.githubusercontent.com/HarryTheDingle/debridspot/main/src/web/public/icon-512.png",
+  "website": "https://github.com/HarryTheDingle/debridspot",
+  "tintColor": "#8B5CF6",
+  "apps": [
+    {
+      "name": "Sone",
+      "bundleIdentifier": "app.sone",
+      "developerName": "Harry",
+      "subtitle": "Your music and audiobooks",
+      "localizedDescription": "Plays the music and audiobooks in your library, with lock screen controls and albums saved on the phone. You need to be on the website's sign-in list.",
+      "iconURL": "https://raw.githubusercontent.com/HarryTheDingle/debridspot/main/src/web/public/icon-512.png",
+      "tintColor": "#8B5CF6",
+      "category": "entertainment",
+      "appPermissions": { "entitlements": [], "privacy": {} }
+    }
+  ]
+}

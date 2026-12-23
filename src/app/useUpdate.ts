@@ -27,7 +27,7 @@ export function useUpdate(say: (message: string) => void): Update {
   const get = useCallback(async () => {
     if (!release) return;
     const { platform } = await native.info();
-    if (platform !== "android" || !release.apk) return native.open({ url: release.page });
+    if (platform !== "android") return native.open({ url: release.page });
     setGetting(true);
     await native.install({ path: release.apk }).catch(() => say("Couldn't fetch the new version. Try again in a few minutes."));
     setGetting(false);
