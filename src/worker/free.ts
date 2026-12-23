@@ -45,7 +45,7 @@ export async function freeAlbum(env: FreeEnv, site: FreeSite, id: string): Promi
 async function getJson<T>(url: URL, site: string): Promise<T> {
   try {
     const response = await fetch(url, {
-      headers: { "User-Agent": "Debridspot/1.0", Accept: "application/json" },
+      headers: { "User-Agent": "Sone/1.0", Accept: "application/json" },
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);

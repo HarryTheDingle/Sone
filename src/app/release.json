@@ -1,4 +1,4 @@
 {
-  "version": "1.1.0",
-  "notes": "Play & stream via Easynews and add albums or audiobooks via TorBox directly in the Sone phone app, plus stricter audiobook title matching and automatic cleanup of mismatched book names."
+  "version": "1.1.1",
+  "notes": "Publishes an iPhone BariStore/AltStore/SideStore source.json with each release, wires TorBox & Easynews streaming/adding into the Sone phone app, and fixes mismatched audiobook titles."
 }

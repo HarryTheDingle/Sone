@@ -15,14 +15,17 @@ Optional: to include Jamendo in **Discover > Free music**, get a free client ID 
 
 ## Sone, the phone apps
 
-Sone plays the same library on an iPhone (iOS 16 or later) or an Android phone (Android 8 or later), with lock screen controls and music saved on the phone. It isn't in either app store. The newest [release](https://github.com/HarryTheDingle/debridspot/releases) has both:
+Sone plays the same library on an iPhone (iOS 18 or later) or an Android phone (Android 8 or later), with lock screen controls and music saved on the phone. It isn't in either app store. The newest [release](https://github.com/HarryTheDingle/Sone/releases) has both:
 
-- **iPhone:** install `Sone.ipa` with a sideloading app, which signs it.
-- **Android:** open `Sone.apk` on the phone and allow installing from that source.
+- **iPhone:** add this source to a sideloading app such as BariStore, SideStore or LiveContainer, then install Sone from it. New versions show up there too.
+
+  ```
+  https://github.com/HarryTheDingle/Sone/releases/latest/download/source.json
+  ```
+
+- **Android:** open `Sone.apk` on the phone and allow installing from that source. New versions install from inside the app.
 
 To put out a new version, change `version` and `notes` in `src/app/release.json` and merge to `main`. GitHub builds both apps and publishes the release, and the apps offer it to anyone who has an older version. Changes merged without a new version aren't published.
-
-Android updates install from inside the app once the website can read this private repository's releases. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with **Contents** set to **Read-only**, and add it to the Worker as a secret called `GITHUB_TOKEN`. Without it, the app opens the release page instead, which needs a GitHub account with access.
 
 Android only accepts updates signed with the same key as before. The first build makes that key and keeps it in a draft release called **Android signing key**, so don't delete that.
 

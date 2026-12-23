@@ -52,7 +52,7 @@ export class MusicBrainzError extends Error {
   }
 }
 
-const USER_AGENT = "Debridspot/1.0 (https://github.com/HarryTheDingle/debridspot)";
+const USER_AGENT = "Sone/1.0 (https://github.com/HarryTheDingle/Sone)";
 const EDITION = /\s*[([][^)\]]*[)\]]\s*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
