@@ -9,7 +9,6 @@ import { useLoaded } from "./useLoaded";
 import type { Player } from "./usePlayer";
 import { albumLink, freeAlbumLink, freeSearchLink } from "./useRoute";
 
-
 export function FreePage({ query, albums }: { query: string; albums: Album[] }) {
   const { data, error, loading } = useLoaded<FreeSearchResult>(
     query ? `/api/free?q=${encodeURIComponent(query)}` : null,

@@ -1,6 +1,6 @@
-# Debridspot
+# Sone
 
-A private web app for playing the music saved in your TorBox account. It runs on Cloudflare Workers.
+A private website, with phone apps, for playing the music saved in your TorBox account. It runs on Cloudflare Workers.
 
 ## Put it online
 

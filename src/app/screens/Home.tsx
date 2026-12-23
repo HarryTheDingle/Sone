@@ -4,7 +4,7 @@ import { artistsOf } from "../../web/search";
 import { shuffled } from "../../web/useQueue";
 import { useShared } from "../context";
 import { DiscIcon, HeartFullIcon, ListIcon, PlayIcon } from "../icons";
-import { Logo } from "../Logo";
+import { Logo } from "../../web/Logo";
 import { TabActions, UpdateNotice } from "../parts";
 import type { Route } from "../routes";
 import { AlbumTile, Done, heard, SongList, usePlayAlbum } from "../songs";

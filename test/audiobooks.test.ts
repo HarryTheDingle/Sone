@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyDetails } from "../src/shared/details";
+import { findAudiobook } from "../src/worker/audiobooks";
 import { buildAlbums } from "../src/worker/library";
 import { parseChplPayload } from "../src/worker/m4bChapters";
 
@@ -93,5 +94,35 @@ describe("audiobook classification & chapters", () => {
       { title: "Prologue", startTime: 0 },
       { title: "Chapter 1: Sol 6", startTime: 125.5 },
     ]);
+  });
+});
+
+describe("audiobook lookup", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const answers = (itunes: object[], openLibrary: object[] = []) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).includes("itunes") ? Response.json({ results: itunes }) : Response.json({ docs: openLibrary }),
+    );
+
+  it("skips results for a different book", async () => {
+    answers(
+      [{ collectionName: "Rides a Dread Legion", artistName: "Raymond E. Feist", artworkUrl100: "https://art/100x100bb.jpg" }],
+      [{ key: "/works/1", title: "Tides of War", author_name: ["Someone Else"], cover_i: 4 }],
+    );
+    expect(await findAudiobook("The Salt Road", "Mira Holt")).toBeNull();
+  });
+
+  it("finds the book among others, whatever the punctuation", async () => {
+    answers([
+      { collectionName: "Something Unrelated", artistName: "A", artworkUrl100: "https://art/100x100bb.jpg" },
+      { collectionName: "Harry's Long Walk (Unabridged)", artistName: "B", artworkUrl100: "https://art/100x100bb.jpg", releaseDate: "2011-01-01" },
+    ]);
+    expect(await findAudiobook("Harrys Long Walk [M4B]", null)).toEqual({
+      title: "Harry's Long Walk",
+      artist: "B",
+      year: 2011,
+      artUrl: "https://art/600x600bb.jpg",
+    });
   });
 });

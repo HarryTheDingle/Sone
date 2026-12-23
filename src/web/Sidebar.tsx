@@ -8,6 +8,7 @@ import {
   LibraryIcon,
   PlusIcon,
 } from "./icons";
+import { Logo } from "./Logo";
 import { useShared } from "./usePersonal";
 import { playlistLink, type Route } from "./useRoute";
 
@@ -35,12 +36,8 @@ export function Sidebar({ route }: { route: Route }) {
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="sidebar-card">
           <a className="brand" href="#">
-            <span className="brand-dot" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-                <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.58 14.42a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.15a.75.75 0 1 1-.33-1.46c4.57-1.05 8.5-.6 11.66 1.33a.75.75 0 0 1 .25 1.03Zm1.22-2.72a.94.94 0 0 1-1.29.31c-3.23-1.98-8.15-2.56-11.97-1.4a.94.94 0 0 1-.55-1.8c4.36-1.32 9.78-.68 13.5 1.6a.94.94 0 0 1 .31 1.29Zm.11-2.83C14.04 8.57 7.66 8.36 3.96 9.48a1.12 1.12 0 1 1-.65-2.15c4.24-1.29 11.29-1.04 15.74 1.6a1.12 1.12 0 0 1-1.14 1.94Z" />
-              </svg>
-            </span>
-            <span>Debridspot</span>
+            <Logo />
+            <span>Sone</span>
           </a>
           <nav className="nav-list">
             <a href="#" aria-current={route.page === "home" ? "page" : undefined}>
