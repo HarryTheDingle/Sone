@@ -69,6 +69,20 @@ export async function removeCachedBook(albumId: string): Promise<void> {
   }
 }
 
+export async function clearAllCachedBooks(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function loadSyncOffset(albumId: string): number {
   try {
     const raw = localStorage.getItem(`${OFFSET_PREFIX}${albumId}`);

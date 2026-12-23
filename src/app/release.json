@@ -1,4 +1,4 @@
 {
-  "version": "1.1.4",
-  "notes": "Fixes a crash that caused a black screen when typing in Search."
+  "version": "1.1.5",
+  "notes": "Adds audiobook bookmarks, smart 8s auto-rewind on resume, chapter-aware EPUB sync, recent searches, Deezer 'More like your artists' discovery on Home, pull-to-refresh, and Wi-Fi-only download + cache controls in Settings."
 }

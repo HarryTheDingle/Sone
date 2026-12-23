@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { activeChapterIndex, formatTime, useChapters } from "../web/useChapters";
 import type { QueuedSong } from "../web/useQueue";
+import { addBookmark } from "./audiobookPrefs";
 import { useShared } from "./context";
 import { useTint } from "./covers";
 import { brighten, Halo } from "./Halo";
-import { AirPlayIcon, BookIcon, CloseIcon, DownIcon, HeartFullIcon, HeartIcon, ListIcon, MoonIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, QueueIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon } from "./icons";
+import { AirPlayIcon, BookIcon, CloseIcon, DownIcon, HeartFullIcon, HeartIcon, ListIcon, MoonIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, QueueIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, WishIcon } from "./icons";
 import { albumRoute, SleepSheet, SongSheet, SpeedSheet } from "./menus";
 import { calm, onDrag, project, rubberband, spring } from "./motion";
 import { native, type Repeat } from "./native";
@@ -145,7 +146,7 @@ const NEXT_REPEAT: Record<Repeat, Repeat> = { off: "all", all: "one", one: "off"
 const REPEATS: Record<Repeat, string> = { off: "Repeat is off", all: "Repeating the queue", one: "Repeating this song" };
 
 function Full({ song, isOpen, onClose }: { song: QueuedSong; isOpen: boolean; onClose(): void }) {
-  const { accent, albums, nav, personal, player, showSheet } = useShared();
+  const { accent, albums, nav, personal, player, say, showSheet } = useShared();
   const { album, track } = song;
   const [panel, setPanel] = useState<"queue" | "chapters" | null>(null);
   const isBook = album.kind === "audiobook";
@@ -241,6 +242,25 @@ function Full({ song, isOpen, onClose }: { song: QueuedSong; isOpen: boolean; on
         <Round label="Speakers and headphones" onClick={() => void native.showOutputs()}>
           <AirPlayIcon />
         </Round>
+        {isBook && (
+          <Round
+            label="Save bookmark"
+            onClick={() => {
+              tap();
+              const now = clockNow().time;
+              const chTitle = chapters.length > 0 ? chapters[activeChapterIndex(chapters, now)]?.title : null;
+              addBookmark({
+                albumId: album.id,
+                trackId: track.id,
+                time: now,
+                label: chTitle || track.title || `Bookmark at ${formatTime(now)}`,
+              });
+              say(`Saved bookmark at ${formatTime(now)}.`);
+            }}
+          >
+            <WishIcon />
+          </Round>
+        )}
         {isBook && (
           <Round
             label="Read along"

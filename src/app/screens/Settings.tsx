@@ -1,6 +1,14 @@
 import { useState } from "react";
+import {
+  clearRecentSearches,
+  getAutoRewind,
+  getWifiOnlyDownloads,
+  setAutoRewind,
+  setWifiOnlyDownloads,
+} from "../audiobookPrefs";
 import { useShared } from "../context";
-import { PhoneIcon, RefreshIcon } from "../icons";
+import { clearAllCachedBooks } from "../epubCache";
+import { BookIcon, PhoneIcon, RefreshIcon, TrashIcon } from "../icons";
 import { ACCENTS, type Accent } from "../theme";
 import { sizeOf } from "../useSaved";
 import { BackHeader, count, Row, Section, Segments, tap } from "../ui";
@@ -14,6 +22,8 @@ export function Settings() {
   const { accent, albums, library, nav, profile, saved, say, setAccent, signOut, update } = useShared();
   const [checking, setChecking] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [wifiOnly, setWifiOnly] = useState(() => getWifiOnlyDownloads());
+  const [autoRewind, setAutoRewindState] = useState(() => getAutoRewind());
   const files = Object.values(saved.files);
   const books = albums.filter((album) => album.kind === "audiobook").length;
 
@@ -64,6 +74,35 @@ export function Settings() {
         </div>
       </Section>
 
+      <Section title="Playback & downloads">
+        <div className="lines">
+          <Row
+            icon={<BookIcon />}
+            title="Auto-rewind audiobooks on resume"
+            detail="Steps back 8 seconds when resuming so you never miss a word."
+            value={autoRewind ? "On" : "Off"}
+            onClick={() => {
+              tap();
+              const next = !autoRewind;
+              setAutoRewindState(next);
+              setAutoRewind(next);
+            }}
+          />
+          <Row
+            icon={<PhoneIcon />}
+            title="Download over Wi-Fi only"
+            detail="Blocks offline saves while on cellular data."
+            value={wifiOnly ? "On" : "Off"}
+            onClick={() => {
+              tap();
+              const next = !wifiOnly;
+              setWifiOnly(next);
+              setWifiOnlyDownloads(next);
+            }}
+          />
+        </div>
+      </Section>
+
       <Section title="This phone">
         <div className="lines">
           <Row
@@ -72,6 +111,16 @@ export function Settings() {
             value={files.length ? sizeOf(files.reduce((sum, file) => sum + file.bytes, 0)) : "None"}
             arrow
             onClick={() => nav.go({ page: "saved" })}
+          />
+          <Row
+            icon={<TrashIcon />}
+            title="Clear cached EPUBs & searches"
+            detail="Frees local reader cache and search history. Saved music stays."
+            onClick={() => {
+              tap();
+              clearRecentSearches();
+              void clearAllCachedBooks().then(() => say("Cleared cached EPUBs and search history."));
+            }}
           />
           {update.release ? (
             <Row

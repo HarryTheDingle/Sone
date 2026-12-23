@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { locateByProgress, parseEpub, progressOfLocation } from "../../shared/epub";
+import { locateByChapterProgress, locateByProgress, parseEpub, progressOfLocation } from "../../shared/epub";
 import type { AddDownloadResult, Album, EpubBook, TorrentRelease } from "../../shared/types";
-import { formatTime } from "../../web/useChapters";
+import { activeChapterIndex, formatTime, useChapters } from "../../web/useChapters";
 import { request } from "../../web/useLibrary";
 import { useLoaded } from "../../web/useLoaded";
+import { addBookmark, resumeTimeWithRewind } from "../audiobookPrefs";
 import { useShared } from "../context";
 import {
   loadCachedBook,
@@ -65,6 +66,8 @@ function Reader({ album }: { album: Album }) {
   const lastScrolledKey = useRef<string>("");
 
   const songs = useMemo(() => songsOf(album), [album]);
+  const only = album.tracks.length === 1 ? album.tracks[0]! : null;
+  const { chapters: audioChapters } = useChapters(only);
   const source = `album/${album.id}`;
   const isCurrent = player.song?.album.id === album.id;
   const clock = useClock();
@@ -126,8 +129,27 @@ function Reader({ album }: { album: Album }) {
 
   const syncedPos = useMemo(() => {
     if (!book) return { chapterIndex: 0, paragraphIndex: 0 };
+    // When user hasn't set a manual offset, try chapter-aware matching first for M4B or multi-track books.
+    if (Math.abs(syncOffset) < 0.001) {
+      const time = isCurrent ? clock.time : (savedPlace?.time ?? 0);
+      const duration = isCurrent ? clock.duration : (savedPlace?.duration ?? 0);
+      if (audioChapters.length > 0 && duration > 0) {
+        const idx = activeChapterIndex(audioChapters, time);
+        const start = audioChapters[idx]?.startTime ?? 0;
+        const end = audioChapters[idx + 1]?.startTime ?? duration;
+        const within = end > start ? (time - start) / (end - start) : 0;
+        const matched = locateByChapterProgress(book, audioChapters[idx]?.title ?? null, within);
+        if (matched) return matched;
+      } else if (songs.length > 1 && duration > 0) {
+        const activeSong = isCurrent
+          ? player.song
+          : songs.find((s) => s.track.id === savedPlace?.trackId) ?? songs[0];
+        const matched = locateByChapterProgress(book, activeSong?.track.title ?? null, time / duration);
+        if (matched) return matched;
+      }
+    }
     return locateByProgress(book, Math.max(0, Math.min(1, audioProgress + syncOffset)));
-  }, [book, audioProgress, syncOffset]);
+  }, [book, audioProgress, syncOffset, isCurrent, clock.time, clock.duration, savedPlace, audioChapters, songs, player.song]);
 
   // Keep visible chapter & scroll position synced when Sync is enabled.
   useEffect(() => {
@@ -180,7 +202,7 @@ function Reader({ album }: { album: Album }) {
       savedPlace && savedPlace.time > 0
         ? songs.find((s) => s.track.id === savedPlace.trackId) ?? songs[0]!
         : songs[0]!;
-    player.play(songs, resumeSong, source, savedPlace?.time ?? 0);
+    player.play(songs, resumeSong, source, resumeTimeWithRewind(savedPlace?.time ?? 0));
   }, [isCurrent, player, savedPlace, songs, source]);
 
   const handleSkip = useCallback(
@@ -468,6 +490,22 @@ function Reader({ album }: { album: Album }) {
           {formatTime(displayTime)}
           {displayDuration > 0 ? ` / ${formatTime(displayDuration)}` : ""}
         </span>
+        <Round
+          label="Save bookmark"
+          onClick={() => {
+            tap();
+            const activeTrackId = (isCurrent ? player.song?.track.id : savedPlace?.trackId) ?? songs[0]?.track.id ?? "";
+            addBookmark({
+              albumId: album.id,
+              trackId: activeTrackId,
+              time: displayTime,
+              label: chapter.title || `Bookmark at ${formatTime(displayTime)}`,
+            });
+            say(`Saved bookmark at ${formatTime(displayTime)}.`);
+          }}
+        >
+          <BookIcon />
+        </Round>
         <Round label="Chapters" onClick={() => setShowToc((v) => !v)}>
           <ListIcon />
         </Round>

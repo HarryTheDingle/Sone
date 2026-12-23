@@ -1,16 +1,17 @@
 import { useState, type ReactNode } from "react";
 import type { Album } from "../../shared/types";
 import { activeChapterIndex, formatTime, useChapters } from "../../web/useChapters";
+import { loadBookmarks, removeBookmark, resumeTimeWithRewind, type Bookmark } from "../audiobookPrefs";
 import { useShared } from "../context";
 import { useTint } from "../covers";
 import { brighten, Halo } from "../Halo";
-import { BookIcon, CheckIcon, DownloadIcon, MoreIcon, PlayIcon } from "../icons";
+import { BookIcon, CheckIcon, DownloadIcon, MoreIcon, PlayIcon, TrashIcon, WishIcon } from "../icons";
 import { AlbumSheet } from "../menus";
 import { Bars, PlayBar, playableAlbum, songCount, SongRow, songsOf } from "../songs";
 import { ACCENTS } from "../theme";
 import { clockNow, useClock } from "../usePhonePlayer";
 import { bestVersion } from "../useSaved";
-import { BackHeader, Cover, count, Empty, Loading, Ring, Round, Segments, tap } from "../ui";
+import { BackHeader, Cover, count, Empty, Loading, Ring, Round, Section, Segments, tap } from "../ui";
 
 export function AlbumScreen({ id }: { id: string }) {
   const { albums, library } = useShared();
@@ -40,6 +41,7 @@ function AlbumPage({ album: whole }: { album: Album }) {
   const place = isBook ? placeOf(album.id) : null;
   const resumed = place && place.time > 0 ? songs.find((song) => song.track.id === place.trackId) : undefined;
   const isCurrent = player.song?.album.id === album.id;
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => (isBook ? loadBookmarks(album.id) : []));
 
   return (
     <Tinted album={album}>
@@ -71,7 +73,7 @@ function AlbumPage({ album: whole }: { album: Album }) {
             className="capsule"
             onClick={() => {
               tap();
-              player.play(songs, resumed, source, place.time);
+              player.play(songs, resumed, source, resumeTimeWithRewind(place.time));
             }}
           >
             <PlayIcon />
@@ -102,6 +104,46 @@ function AlbumPage({ album: whole }: { album: Album }) {
             {album.epubUrl ? "Read along" : "Read along · Get EPUB"}
           </button>
         </div>
+      )}
+
+      {isBook && bookmarks.length > 0 && (
+        <Section title="Bookmarks">
+          <ol className="songs">
+            {bookmarks.map((bm) => {
+              const target = songs.find((s) => s.track.id === bm.trackId) ?? songs[0];
+              return (
+                <li key={bm.id}>
+                  <div className="song">
+                    <button
+                      type="button"
+                      className="song-main"
+                      onClick={() => {
+                        if (!target) return;
+                        tap();
+                        player.play(songs, target, source, bm.time);
+                      }}
+                    >
+                      <span className="song-number"><WishIcon /></span>
+                      <span className="song-text">
+                        <strong>{bm.label}</strong>
+                      </span>
+                      <span className="song-time">{formatTime(bm.time)}</span>
+                    </button>
+                    <Round
+                      label="Delete bookmark"
+                      onClick={() => {
+                        tap();
+                        setBookmarks(removeBookmark(album.id, bm.id));
+                      }}
+                    >
+                      <TrashIcon />
+                    </Round>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </Section>
       )}
 
       {whole.versions && whole.versions.length > 1 && (

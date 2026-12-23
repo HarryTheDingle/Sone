@@ -11,6 +11,7 @@ import { moved, Reorder } from "../Reorder";
 import { FormSheet } from "../Sheet";
 import { AlbumTile, PlayBar, SongList } from "../songs";
 import { sizeOf } from "../useSaved";
+import { usePullToRefresh } from "../usePullToRefresh";
 import { BackHeader, Cover, count, Empty, Loading, Round, Row, Section, Segments, TabHeader } from "../ui";
 import { PlaylistCover } from "./Home";
 import { CatalogueGrid } from "./Search";
@@ -18,11 +19,17 @@ import { CatalogueGrid } from "./Search";
 const pick = (songs: Map<string, Song>, ids: string[]) => ids.flatMap((id) => songs.get(id) ?? []);
 
 export function Library() {
-  const { albums, nav, personal, saved, showSheet, songs } = useShared();
+  const { albums, library, nav, personal, saved, showSheet, songs } = useShared();
+  const ptr = usePullToRefresh(() => library.reload(true));
   const music = albums.filter((album) => album.kind !== "audiobook");
   const savedCount = Object.keys(saved.files).length;
   return (
-    <div className="page" data-scroll>
+    <div className="page" data-scroll {...ptr.bind}>
+      {(ptr.pull > 12 || ptr.refreshing) && (
+        <div className="ptr" style={{ height: ptr.refreshing ? 36 : Math.min(44, ptr.pull * 0.6) }}>
+          {ptr.refreshing ? "Refreshing…" : ptr.ready ? "Release to refresh" : "Pull to refresh"}
+        </div>
+      )}
       <TabHeader title="Library">
         <TabActions />
       </TabHeader>

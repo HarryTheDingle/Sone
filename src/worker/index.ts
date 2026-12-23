@@ -19,6 +19,7 @@ import { authenticate, type AuthEnv } from "./auth";
 import {
   getDeezerAlbumDetail,
   getDeezerArtistDetail,
+  getRelatedAlbumsForArtist,
   isDeezerId,
   resolveTrackToAlbum,
   searchDeezerCatalog,
@@ -114,6 +115,10 @@ export default {
         const rawType = url.searchParams.get("type") ?? "all";
         const type = rawType === "album" || rawType === "artist" ? rawType : "all";
         return json(await discoverSearch(env, q, type));
+      }
+      if (url.pathname === "/api/discover/related") {
+        const artist = url.searchParams.get("artist") ?? "";
+        return json(await getRelatedAlbumsForArtist(env, artist).catch(() => ({ seed: artist, albums: [] })));
       }
       const artistMatch = url.pathname.match(DISCOVER_ARTIST_ROUTE);
       if (artistMatch) {

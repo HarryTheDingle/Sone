@@ -11,6 +11,7 @@ import { SITE_NAMES } from "../../shared/sites";
 import { search } from "../../web/search";
 import { useLoaded } from "../../web/useLoaded";
 import { ownedAlbum } from "../../web/owned";
+import { clearRecentSearches, loadRecentSearches, saveRecentSearch } from "../audiobookPrefs";
 import { useShared } from "../context";
 import { ArtistIcon, BookIcon, CloseIcon, DiscIcon, HeartIcon, SearchIcon, WishFullIcon, WishIcon } from "../icons";
 import { AlbumTile, SongList } from "../songs";
@@ -25,8 +26,15 @@ interface AudiobookSearchResponse {
 
 export function Search() {
   const [text, setText] = useState("");
+  const [recent, setRecent] = useState<string[]>(() => loadRecentSearches());
   const query = text.trim();
   const settled = useSettled(query);
+
+  useEffect(() => {
+    if (settled.length >= 2) {
+      setRecent(saveRecentSearch(settled));
+    }
+  }, [settled]);
 
   return (
     <div className="page" data-scroll>
@@ -36,6 +44,7 @@ export function Search() {
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
+          if (query.length >= 2) setRecent(saveRecentSearch(query));
           (document.activeElement as HTMLElement | null)?.blur();
         }}
       >
@@ -57,7 +66,16 @@ export function Search() {
           </Round>
         )}
       </form>
-      <EverywhereResults query={query} settled={settled} />
+      <EverywhereResults
+        query={query}
+        settled={settled}
+        recent={recent}
+        onPickRecent={(q) => setText(q)}
+        onClearRecent={() => {
+          clearRecentSearches();
+          setRecent([]);
+        }}
+      />
     </div>
   );
 }
@@ -72,7 +90,19 @@ function useSettled(query: string): string {
   return settled;
 }
 
-function EverywhereResults({ query, settled }: { query: string; settled: string }) {
+function EverywhereResults({
+  query,
+  settled,
+  recent,
+  onPickRecent,
+  onClearRecent,
+}: {
+  query: string;
+  settled: string;
+  recent: string[];
+  onPickRecent(q: string): void;
+  onClearRecent(): void;
+}) {
   const { albums, nav, owned } = useShared();
   const wanted = useDeferredValue(query);
   const local = useMemo(() => (wanted ? search(albums, wanted) : null), [albums, wanted]);
@@ -94,13 +124,44 @@ function EverywhereResults({ query, settled }: { query: string; settled: string 
 
   if (!local) {
     return (
-      <div className="lines">
-        <Row icon={<DiscIcon />} title="Albums" arrow onClick={() => nav.go({ page: "albums" })} />
-        <Row icon={<ArtistIcon />} title="Artists" arrow onClick={() => nav.go({ page: "artists" })} />
-        <Row icon={<BookIcon />} title="Audiobooks" arrow onClick={() => nav.show("books")} />
-        <Row icon={<HeartIcon />} title="Liked songs" arrow onClick={() => nav.go({ page: "liked" })} />
-        <Row icon={<WishIcon />} title="Wishlist" arrow onClick={() => nav.go({ page: "wishlist" })} />
-      </div>
+      <>
+        {recent.length > 0 && (
+          <Section title="Recent searches">
+            <div className="recent-chips">
+              {recent.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="recent-chip"
+                  onClick={() => {
+                    tap();
+                    onPickRecent(item);
+                  }}
+                >
+                  {item}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="recent-chip clear"
+                onClick={() => {
+                  tap();
+                  onClearRecent();
+                }}
+              >
+                Clear
+              </button>
+            </div>
+          </Section>
+        )}
+        <div className="lines">
+          <Row icon={<DiscIcon />} title="Albums" arrow onClick={() => nav.go({ page: "albums" })} />
+          <Row icon={<ArtistIcon />} title="Artists" arrow onClick={() => nav.go({ page: "artists" })} />
+          <Row icon={<BookIcon />} title="Audiobooks" arrow onClick={() => nav.show("books")} />
+          <Row icon={<HeartIcon />} title="Liked songs" arrow onClick={() => nav.go({ page: "liked" })} />
+          <Row icon={<WishIcon />} title="Wishlist" arrow onClick={() => nav.go({ page: "wishlist" })} />
+        </div>
+      </>
     );
   }
 

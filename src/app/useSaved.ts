@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Album, Track } from "../shared/types";
+import { getWifiOnlyDownloads, isOnCellular } from "./audiobookPrefs";
 import { listen, native, type SavedFile } from "./native";
 
 export type SaveState = { kind: "none" } | { kind: "saving"; progress: number } | { kind: "saved" };
@@ -50,6 +51,10 @@ export function useSaved(say: (message: string) => void): Saved {
         return { kind: "saving", progress: (done + saving.reduce((sum, track) => sum + active[track.id]!, 0)) / playable.length };
       },
       save(tracks) {
+        if (getWifiOnlyDownloads() && isOnCellular()) {
+          say("Downloads are set to Wi-Fi only in Settings.");
+          return;
+        }
         const wanted = tracks.filter((track) => track.playable && !files[track.id]);
         setActive((now) => ({ ...now, ...Object.fromEntries(wanted.map((track) => [track.id, 0])) }));
         void native.download({ files: wanted.map(({ id, url, format }) => ({ id, path: url, format })) });

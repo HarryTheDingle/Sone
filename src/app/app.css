@@ -2206,3 +2206,40 @@ main > .loading {
   max-width: 320px;
 }
 
+/* Pull-to-refresh & recent searches */
+
+.ptr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--dim);
+  overflow: hidden;
+  transition: height 160ms ease;
+}
+
+.recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 var(--side) 8px;
+}
+
+.recent-chip {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.1);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.recent-chip.clear {
+  background: transparent;
+  color: var(--dim);
+  border: 1px solid var(--line);
+}
+
+

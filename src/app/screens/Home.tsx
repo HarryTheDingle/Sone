@@ -1,6 +1,8 @@
 import { useMemo, type ReactNode } from "react";
-import type { Album } from "../../shared/types";
+import type { Album, CatalogAlbum } from "../../shared/types";
+import { ownedAlbum } from "../../web/owned";
 import { artistsOf } from "../../web/search";
+import { useLoaded } from "../../web/useLoaded";
 import { shuffled } from "../../web/useQueue";
 import { useShared } from "../context";
 import { DiscIcon, HeartFullIcon, ListIcon, PlayIcon } from "../icons";
@@ -9,10 +11,12 @@ import { TabActions, UpdateNotice } from "../parts";
 import type { Route } from "../routes";
 import { AlbumTile, Done, heard, SongList, usePlayAlbum } from "../songs";
 import { Cover, Empty, Ribbons, Round, Section, TabHeader } from "../ui";
+import { usePullToRefresh } from "../usePullToRefresh";
 import { placeLabel, useBooks } from "./Books";
 
 export function Home() {
-  const { albums, library, nav, personal, player, recent, songs } = useShared();
+  const { albums, library, nav, owned, personal, player, recent, songs } = useShared();
+  const ptr = usePullToRefresh(() => library.reload(true));
   const music = useMemo(() => albums.filter((album) => album.kind !== "audiobook"), [albums]);
   const { reading } = useBooks();
   const playlists = personal.playlists ?? [];
@@ -21,9 +25,23 @@ export function Home() {
   const today = new Date().toDateString();
   const picks = useMemo(() => forToday(music, today).slice(0, 9), [music, today]);
   const artists = useMemo(() => forToday(artistsOf(music), today).slice(0, 12), [music, today]);
+  const seedArtist = artists[0] ?? null;
+  const related = useLoaded<{ seed: string; albums: CatalogAlbum[] }>(
+    seedArtist ? `/api/discover/related?artist=${encodeURIComponent(seedArtist)}` : null,
+    "",
+  );
+  const moreLike = useMemo(
+    () => (related.data?.albums ?? []).filter((a) => !ownedAlbum(owned, a)).slice(0, 10),
+    [related.data, owned],
+  );
 
   return (
-    <div className="page" data-scroll>
+    <div className="page" data-scroll {...ptr.bind}>
+      {(ptr.pull > 12 || ptr.refreshing) && (
+        <div className="ptr" style={{ height: ptr.refreshing ? 36 : Math.min(44, ptr.pull * 0.6) }}>
+          {ptr.refreshing ? "Refreshing…" : ptr.ready ? "Release to refresh" : "Pull to refresh"}
+        </div>
+      )}
       <TabHeader title="Sone">
         <TabActions />
       </TabHeader>
@@ -36,7 +54,7 @@ export function Home() {
 
       {library.albums?.length === 0 && (
         <Empty title="Your library is empty">
-          <p>Albums and audiobooks saved to TorBox show up here. Pull in anything new with the refresh button above.</p>
+          <p>Albums and audiobooks saved to TorBox show up here. Pull down or tap refresh to load anything new.</p>
         </Empty>
       )}
 
@@ -61,6 +79,26 @@ export function Home() {
       {picks.length > 0 && (
         <Section title="From your library" onMore={() => nav.go({ page: "albums" })}>
           <Shelf albums={picks} />
+        </Section>
+      )}
+
+      {seedArtist && moreLike.length > 0 && (
+        <Section title={`More like ${seedArtist}`}>
+          <ul className="shelf">
+            {moreLike.map((album) => (
+              <li key={album.id}>
+                <button
+                  type="button"
+                  className="tile"
+                  onClick={() => nav.go({ page: "catalogue-album", id: album.id })}
+                >
+                  <Cover album={{ ...album, artUrls: [album.artUrl] }} />
+                  <strong>{album.title}</strong>
+                  <span>{album.artist ?? album.year ?? ""}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
 

@@ -368,3 +368,51 @@ export function progressOfLocation(book: EpubBook, chapterIndex: number, paragra
   }
   return Math.max(0, Math.min(1, wordsBefore / book.totalWords));
 }
+
+function normalizeChapterLabel(text: string): string {
+  return text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractChapterNumber(text: string): number | null {
+  const m = text.match(/\b(?:chapter|chap|ch|part|pt|section|book)\s*(\d{1,3})\b/i) ?? text.match(/^(\d{1,3})\b/);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Matches an audio chapter title/index to the corresponding EPUB chapter when possible,
+ * then locates the paragraph proportionally within that chapter.
+ * Returns null if no confident chapter match is found (caller falls back to whole-book progress).
+ */
+export function locateByChapterProgress(
+  book: EpubBook,
+  audioChapterTitle: string | null,
+  withinChapterFraction: number,
+): { chapterIndex: number; paragraphIndex: number } | null {
+  if (!audioChapterTitle || book.chapters.length === 0) return null;
+  const normAudio = normalizeChapterLabel(audioChapterTitle);
+  const audioNum = extractChapterNumber(audioChapterTitle);
+
+  let matchedIndex = -1;
+  if (normAudio.length >= 3) {
+    matchedIndex = book.chapters.findIndex((ch) => {
+      const normEpub = normalizeChapterLabel(ch.title);
+      return normEpub === normAudio || (normEpub.length >= 4 && (normEpub.includes(normAudio) || normAudio.includes(normEpub)));
+    });
+  }
+  if (matchedIndex < 0 && audioNum !== null) {
+    matchedIndex = book.chapters.findIndex((ch) => extractChapterNumber(ch.title) === audioNum);
+  }
+  if (matchedIndex < 0) return null;
+
+  const ch = book.chapters[matchedIndex]!;
+  const targetWord = Math.max(0, Math.min(1, withinChapterFraction)) * ch.words;
+  let p = ch.wordOffsets.findIndex((w) => w >= targetWord);
+  if (p < 0) p = Math.max(0, ch.paragraphs.length - 1);
+  return { chapterIndex: matchedIndex, paragraphIndex: p };
+}
+

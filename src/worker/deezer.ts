@@ -194,3 +194,44 @@ export async function getDeezerAlbumDetail(env: DeezerEnv, prefixedId: string): 
   }));
   return { album, tracks };
 }
+
+/** Finds related artists on Deezer and returns a curated set of their albums. */
+export async function getRelatedAlbumsForArtist(
+  env: DeezerEnv,
+  artistName: string,
+): Promise<{ seed: string; albums: CatalogAlbum[] }> {
+  const seed = artistName.trim();
+  if (!seed) return { seed, albums: [] };
+
+  const found = await fetchDeezer<{ data?: DzArtist[] }>(env, "/search/artist", { q: seed, limit: "3" });
+  const artist = found.data?.[0];
+  if (!artist) return { seed, albums: [] };
+
+  const related = await fetchDeezer<{ data?: DzArtist[] }>(env, `/artist/${artist.id}/related`, { limit: "6" });
+  const peers = (related.data ?? []).slice(0, 4);
+  if (peers.length === 0) return { seed, albums: [] };
+
+  const albumLists = await Promise.allSettled(
+    peers.map(async (peer) => {
+      const res = await fetchDeezer<{ data?: DzAlbum[] }>(env, `/artist/${peer.id}/albums`, { limit: "6" });
+      return (res.data ?? [])
+        .filter((a) => !a.record_type || a.record_type === "album")
+        .slice(0, 3)
+        .map((a) => toCatalogAlbum(a, { id: `dz-${peer.id}`, name: normalizeArtistName(peer.name) }));
+    }),
+  );
+
+  const seen = new Set<string>();
+  const albums: CatalogAlbum[] = [];
+  for (const res of albumLists) {
+    if (res.status !== "fulfilled") continue;
+    for (const album of res.value) {
+      const key = `${(album.artist ?? "").toLowerCase()}::${album.title.toLowerCase()}`;
+      if (seen.has(key) || !album.artUrl) continue;
+      seen.add(key);
+      albums.push(album);
+    }
+  }
+  return { seed, albums: albums.slice(0, 12) };
+}
+

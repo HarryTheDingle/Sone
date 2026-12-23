@@ -6,6 +6,7 @@ import type { Place } from "../native";
 import { TabActions } from "../parts";
 import { AlbumTile, heard } from "../songs";
 import { Empty, Section, TabHeader } from "../ui";
+import { usePullToRefresh } from "../usePullToRefresh";
 import { Resume } from "./Home";
 
 /** The audiobooks, and the ones that have been started, latest first. */
@@ -31,9 +32,15 @@ export function placeLabel(book: Album, place: Place): string {
 
 export function Books() {
   const { library } = useShared();
+  const ptr = usePullToRefresh(() => library.reload(true));
   const { books, reading } = useBooks();
   return (
-    <div className="page" data-scroll>
+    <div className="page" data-scroll {...ptr.bind}>
+      {(ptr.pull > 12 || ptr.refreshing) && (
+        <div className="ptr" style={{ height: ptr.refreshing ? 36 : Math.min(44, ptr.pull * 0.6) }}>
+          {ptr.refreshing ? "Refreshing…" : ptr.ready ? "Release to refresh" : "Pull to refresh"}
+        </div>
+      )}
       <TabHeader title="Audiobooks">
         <TabActions />
       </TabHeader>
