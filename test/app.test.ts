@@ -14,7 +14,7 @@ describe("phone app updates", () => {
   it("tells the app about the newest version and where to get it", async () => {
     const get = (path: string) =>
       worker.fetch(new Request(`http://localhost${path}`), { DEV_USER_EMAIL: "me@example.com" } as Env);
-    const releases = "https://github.com/HarryTheDingle/debridspot/releases";
+    const releases = "https://github.com/HarryTheDingle/Sone/releases";
     const latest = (await (await get("/api/app")).json()) as AppRelease;
     expect(latest).toEqual({ ...release, page: `${releases}/tag/v${release.version}`, apk: "/api/app/android" });
     expect(release.version).toMatch(/^\d+\.\d+\.\d+$/);

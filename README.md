@@ -15,12 +15,12 @@ Optional: to include Jamendo in **Discover > Free music**, get a free client ID 
 
 ## Sone, the phone apps
 
-Sone plays the same library on an iPhone (iOS 18 or later) or an Android phone (Android 8 or later), with lock screen controls and music saved on the phone. It isn't in either app store. The newest [release](https://github.com/HarryTheDingle/debridspot/releases) has both:
+Sone plays the same library on an iPhone (iOS 18 or later) or an Android phone (Android 8 or later), with lock screen controls and music saved on the phone. It isn't in either app store. The newest [release](https://github.com/HarryTheDingle/Sone/releases) has both:
 
 - **iPhone:** add this source to a sideloading app such as BariStore, SideStore or LiveContainer, then install Sone from it. New versions show up there too.
 
   ```
-  https://github.com/HarryTheDingle/debridspot/releases/latest/download/source.json
+  https://github.com/HarryTheDingle/Sone/releases/latest/download/source.json
   ```
 
 - **Android:** open `Sone.apk` on the phone and allow installing from that source. New versions install from inside the app.
