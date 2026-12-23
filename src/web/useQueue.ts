@@ -12,7 +12,7 @@ export interface QueuedSong extends Song {
   key: number;
 }
 
-interface Queue {
+export interface Queue {
   songs: QueuedSong[];
   /** Where in `songs` we are, or -1 before anything has played. */
   index: number;
@@ -75,7 +75,16 @@ export function useQueue() {
     [change],
   );
 
-  return { ...queue, current, replace, step, jump, insert, setUpcoming };
+  /** Puts back a queue from an earlier visit. */
+  const restore = useCallback(
+    (earlier: Queue) => {
+      lastKey = Math.max(lastKey, ...earlier.songs.map((song) => song.key));
+      change(earlier);
+    },
+    [change],
+  );
+
+  return { ...queue, current, replace, step, jump, insert, setUpcoming, restore };
 }
 
 /** Swaps the item at `index` with its neighbour. */

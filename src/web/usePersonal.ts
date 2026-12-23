@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { BookProgress, Personal, Playlist } from "../shared/personal";
 import type { CatalogAlbum } from "../shared/types";
+import { api } from "./api";
 import { getBookProgress as getLocalBookProgress, saveBookProgress as saveLocalBookProgress } from "./offline";
 import { messageFrom, request } from "./useLibrary";
 import type { Song } from "./useQueue";
@@ -95,7 +96,7 @@ export function usePersonal(say: (message: string) => void): PersonalMusic {
           }
         : now,
     );
-    void fetch("/api/me/progress", {
+    void api("/api/me/progress", {
       method: "PUT",
       keepalive: true,
       headers: { "Content-Type": "application/json" },

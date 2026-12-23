@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { applyDetails, type AlbumDetails } from "../shared/details";
 import type { Album, Library } from "../shared/types";
+import { advice, api } from "./api";
 
 /** MusicBrainz allows about one lookup a second. */
 const LOOKUP_GAP = 1100;
@@ -97,7 +98,7 @@ export function useLibrary() {
 }
 
 export async function request<T>(url: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(url, {
+  const response = await api(url, {
     method,
     ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
@@ -112,5 +113,5 @@ class RequestError extends Error {}
 /** Anything the server didn't explain is a network failure or an expired sign-in. */
 export function messageFrom(cause: unknown, fallback: string): string {
   if (cause instanceof RequestError && cause.message) return cause.message;
-  return `${fallback} Check your connection, or reload the page to sign in again.`;
+  return `${fallback} ${advice()}`;
 }

@@ -1,6 +1,7 @@
 // Runs the app against a stand-in TorBox with generated tones, so no account is needed.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { crc32, deflateSync } from "node:zlib";
 
 const PORT = 8790;
 const origin = `http://127.0.0.1:${PORT}`;
@@ -17,7 +18,11 @@ const items = [
   album(3, "Ada Quill - Night Bus (2011)", ["Top Deck", "Request Stop"]),
   album(4, "Ada Quill - Daylight Saving (2015)", ["Spring Forward", "Fall Back"]),
   album(5, "Old Tapes", ["Practice Room", "Untitled"], "wma"),
+  album(6, "Mira Holt - The Salt Road (Audiobook)", ["Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"], "mp3"),
+  album(7, "Tomas Reed - A Year of Tides", ["A Year of Tides"], "m4b"),
 ];
+const COVER = 99;
+for (const item of items.slice(1, 7)) item.files.push({ id: COVER, name: `${item.name}/cover.png` });
 items[0].files.push(
   ...["Rain, Later Fair", "Home by Ten"].map((title, i) => ({
     id: 10 + i,
@@ -45,6 +50,33 @@ function tone(seed) {
     wav.writeInt16LE(Math.sin((i / rate) * 2 * Math.PI * (220 + (seed % 12) * 30)) * 6000, 44 + i * 2);
   }
   return wav;
+}
+
+/** A picture with soft bands of colour, different for each album. */
+function cover(seed) {
+  const size = 400;
+  const rows = Buffer.alloc((size * 3 + 1) * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const at = y * (size * 3 + 1) + 1 + x * 3;
+      const wave = Math.sin((x * Math.cos(seed) + y * Math.sin(seed * 1.7)) / 48 + Math.sin(y / 90) * 2) * 0.5 + 0.5;
+      for (let c = 0; c < 3; c++) rows[at + c] = 40 + 205 * wave * (0.5 + 0.5 * Math.sin(seed * 2.1 + c * 2.1 + y / 260));
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const length = Buffer.alloc(4);
+    const check = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    check.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, check]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const start = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return Buffer.concat([start, chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 
 let lookups = 0;
@@ -139,6 +171,7 @@ createServer((request, response) => {
   }
   const [, id, file] = url.pathname.match(/^\/file\/(\d+)\/(\d+)$/) ?? [];
   if (!id) return response.writeHead(404).end();
+  if (Number(file) === COVER) return response.writeHead(200, { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*" }).end(cover(Number(id)));
   const body = tone(id * 3 + Number(file));
   const [, from, to] = request.headers.range?.match(/bytes=(\d+)-(\d*)/) ?? [];
   const start = Number(from ?? 0);
