@@ -1,4 +1,5 @@
 import { applyDetails, type AlbumDetails } from "../shared/details";
+import { parseEpub } from "../shared/epub";
 import type {
   AddDownloadRequest,
   AddDownloadResult,
@@ -13,7 +14,7 @@ import type {
 } from "../shared/types";
 import { lookUp, profileStore, saveEdit, store, type AlbumsEnv } from "./albums";
 import { searchApibay, type ApibayEnv } from "./apibay";
-import { isSameBook, searchAudiobookTorrents, searchOpenLibrary } from "./audiobooks";
+import { isSameBook, searchAudiobookTorrents, searchEpubTorrents, searchOpenLibrary } from "./audiobooks";
 import { authenticate, type AuthEnv } from "./auth";
 import {
   getDeezerAlbumDetail,
@@ -35,7 +36,14 @@ import {
 import { freeAlbum, FreeMusicError, searchFree, type FreeEnv } from "./free";
 import { BadRequest, readBody } from "./input";
 import { cleanSearchQuery, isVariousArtists, searchKnaben, type KnabenEnv } from "./knaben";
-import { buildAlbums, buildEasynewsAlbums, collateAlbums, sortAlbums } from "./library";
+import {
+  buildAlbums,
+  buildEasynewsAlbums,
+  collateAlbums,
+  collectEpubs,
+  linkEpubsToAudiobooks,
+  sortAlbums,
+} from "./library";
 import { listener, type ListenerEnv } from "./listener";
 import { extractChaptersFromUrl } from "./m4bChapters";
 import { getAlbumDetail, getArtistDetail, LookupUnavailable, MusicBrainzError, searchCatalog } from "./musicbrainz";
@@ -123,6 +131,14 @@ export default {
       if (url.pathname === "/api/audiobooks/search") {
         const q = url.searchParams.get("q") ?? "";
         return json(await searchAudiobooks(env, q));
+      }
+      if (url.pathname === "/api/epub/search") {
+        const q = url.searchParams.get("q") ?? "";
+        return json(await searchEpubs(env, q));
+      }
+      if (url.pathname === "/api/epub/parse") {
+        const path = url.searchParams.get("path") ?? "";
+        return json(await parseTorboxEpub(env, path));
       }
       if (url.pathname === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
@@ -327,7 +343,7 @@ async function streamSavedEasynewsTrack(
 
 async function library(env: Env, fresh: boolean, email: string, showAll = false): Promise<Library> {
   const me = email.toLowerCase();
-  const [details, owners, free, easynewsTracks, ...lists] = await Promise.all([
+  const [details, owners, free, easynewsTracks, ...sourceResults] = await Promise.all([
     savedDetails(env),
     savedItemOwners(env),
     savedFreeAlbums(env, email),
@@ -335,18 +351,18 @@ async function library(env: Env, fresh: boolean, email: string, showAll = false)
     ...SOURCES.map(async (source) => {
       try {
         const items = await listItems(env, source, fresh);
-        return buildAlbums(source, items);
+        return { albums: buildAlbums(source, items), epubs: collectEpubs(source, items) };
       } catch (error) {
         // Non-Pro TorBox plans may reject the usenet endpoint; don't break the rest of the library.
         if (source === "usenet" && error instanceof TorboxError && error.code === "PLAN_RESTRICTED_FEATURE") {
-          return [];
+          return { albums: [], epubs: [] };
         }
         throw error;
       }
     }),
   ]);
 
-  const torboxAlbums = lists.flat().filter((album) => {
+  const torboxAlbums = sourceResults.flatMap((r) => r.albums).filter((album) => {
     if (showAll) return true;
     const match = album.id.match(/^(torrents|webdl|usenet)-(\d+)-/);
     if (!match) return true;
@@ -354,6 +370,7 @@ async function library(env: Env, fresh: boolean, email: string, showAll = false)
     // Show items added by this email profile + unclaimed legacy items; hide items owned by other profiles.
     return !owner || owner === me;
   });
+  const torboxEpubs = sourceResults.flatMap((r) => r.epubs);
 
   const rawAlbums = [...free, ...torboxAlbums, ...buildEasynewsAlbums(easynewsTracks)].map((album) => {
     const saved = details[album.id];
@@ -363,7 +380,50 @@ async function library(env: Env, fresh: boolean, email: string, showAll = false)
       !isSameBook(album.title, saved.title);
     return saved && !staleBookMatch ? applyDetails(album, saved) : album;
   });
-  return { albums: sortAlbums(collateAlbums(rawAlbums)) };
+  return { albums: sortAlbums(linkEpubsToAudiobooks(collateAlbums(rawAlbums), torboxEpubs)) };
+}
+
+async function searchEpubs(env: Env, query: string) {
+  const trimmed = query.trim();
+  if (!trimmed) return { query: trimmed, torrents: [] };
+  const raw = await searchEpubTorrents(env, trimmed).catch(() => []);
+  const hashes = raw.map((t) => t.hash).filter((h): h is string => Boolean(h));
+  let cachedMap = new Map<string, import("../shared/types").CachedFile[]>();
+  if (hashes.length > 0 && env.TORBOX_API_KEY) {
+    try {
+      cachedMap = await checkCachedTorrents(env, hashes);
+    } catch {
+      // Cache check is best-effort.
+    }
+  }
+  const torrents = raw
+    .map((t) => {
+      const files = t.hash ? cachedMap.get(t.hash.toLowerCase()) : undefined;
+      return {
+        ...t,
+        cached: Boolean(files),
+        files: files ?? [],
+        format: files?.some((f) => /\.epub$/i.test(f.name)) ? "EPUB" : t.format,
+      };
+    })
+    .filter((t) => !t.cached || t.files.length === 0 || t.files.some((f) => /\.epub$/i.test(f.name)))
+    .sort((a, b) => Number(b.cached) - Number(a.cached) || b.seeders - a.seeders)
+    .slice(0, 20);
+  return { query: trimmed, torrents };
+}
+
+async function parseTorboxEpub(env: Env, path: string) {
+  const match = path.match(FILE_ROUTE);
+  if (!match) throw new BadRequest("Invalid EPUB file path.");
+  const link = await fileLink(env, match[1] as Source, match[2]!, match[3]!);
+  const res = await fetch(link, { signal: AbortSignal.timeout(25_000) });
+  if (!res.ok) throw new TorboxError("UNREACHABLE", "Couldn't download the EPUB from TorBox.");
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > 25 * 1024 * 1024) {
+    throw new BadRequest("This EPUB is too large (over 25 MB) to parse on the server. Import it locally instead.");
+  }
+  const buffer = await res.arrayBuffer();
+  return await parseEpub(buffer);
 }
 
 async function discoverSearch(

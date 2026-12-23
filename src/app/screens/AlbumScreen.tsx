@@ -4,7 +4,7 @@ import { activeChapterIndex, formatTime, useChapters } from "../../web/useChapte
 import { useShared } from "../context";
 import { useTint } from "../covers";
 import { brighten, Halo } from "../Halo";
-import { CheckIcon, DownloadIcon, MoreIcon, PlayIcon } from "../icons";
+import { BookIcon, CheckIcon, DownloadIcon, MoreIcon, PlayIcon } from "../icons";
 import { AlbumSheet } from "../menus";
 import { Bars, PlayBar, playableAlbum, songCount, SongRow, songsOf } from "../songs";
 import { ACCENTS } from "../theme";
@@ -75,7 +75,10 @@ function AlbumPage({ album: whole }: { album: Album }) {
             }}
           >
             <PlayIcon />
-            Resume at {formatTime(place.time)}
+            <span className="capsule-stack">
+              <span>Resume</span>
+              <span className="capsule-sub">{formatTime(place.time)}</span>
+            </span>
           </button>
           <button type="button" className="capsule quiet" onClick={() => player.play(songs, songs[0]!, source)}>
             Start again
@@ -83,6 +86,22 @@ function AlbumPage({ album: whole }: { album: Album }) {
         </div>
       ) : (
         <PlayBar songs={songs} source={source} />
+      )}
+
+      {isBook && (
+        <div className="play-bar second">
+          <button
+            type="button"
+            className="capsule quiet small"
+            onClick={() => {
+              tap();
+              nav.go({ page: "read", id: album.id });
+            }}
+          >
+            <BookIcon />
+            {album.epubUrl ? "Read along" : "Read along · Get EPUB"}
+          </button>
+        </div>
       )}
 
       {whole.versions && whole.versions.length > 1 && (

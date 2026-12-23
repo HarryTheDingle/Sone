@@ -1,4 +1,4 @@
 {
-  "version": "1.1.2",
-  "notes": "Unified Search now searches your library, music catalog, audiobooks, and free music automatically at once, and tapping an audiobook opens its detail page with TorBox releases and one-tap adding."
+  "version": "1.1.3",
+  "notes": "Adds synced EPUB Read Along mode for audiobooks (auto-links TorBox EPUBs, searches TorBox for EPUBs, or imports .epub files from your phone) and fixes the Resume button timestamp layout."
 }

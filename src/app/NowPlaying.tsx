@@ -4,7 +4,7 @@ import type { QueuedSong } from "../web/useQueue";
 import { useShared } from "./context";
 import { useTint } from "./covers";
 import { brighten, Halo } from "./Halo";
-import { AirPlayIcon, CloseIcon, DownIcon, HeartFullIcon, HeartIcon, ListIcon, MoonIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, QueueIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon } from "./icons";
+import { AirPlayIcon, BookIcon, CloseIcon, DownIcon, HeartFullIcon, HeartIcon, ListIcon, MoonIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, QueueIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon } from "./icons";
 import { albumRoute, SleepSheet, SongSheet, SpeedSheet } from "./menus";
 import { calm, onDrag, project, rubberband, spring } from "./motion";
 import { native, type Repeat } from "./native";
@@ -241,6 +241,18 @@ function Full({ song, isOpen, onClose }: { song: QueuedSong; isOpen: boolean; on
         <Round label="Speakers and headphones" onClick={() => void native.showOutputs()}>
           <AirPlayIcon />
         </Round>
+        {isBook && (
+          <Round
+            label="Read along"
+            onClick={() => {
+              tap();
+              onClose();
+              nav.go({ page: "read", id: album.id });
+            }}
+          >
+            <BookIcon />
+          </Round>
+        )}
         {hasChapters && (
           <Round label="Chapters" on={showing === "chapters"} className="toggle" onClick={() => setPanel(showing === "chapters" ? null : "chapters")}>
             <ListIcon />

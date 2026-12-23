@@ -19,6 +19,7 @@ const QUALITY_RANK: Record<string, number> = {
   MP3: 60,
 };
 const IMAGE = /\.(jpe?g|png|webp)$/i;
+const EPUB = /\.epub$/i;
 const COVER_NAME = /^(cover|folder|front|album|artwork)\b/i;
 const DISC_FOLDER = /^(?:cd|dis[ck])[\s._-]*(\d{1,2})\b/i;
 const DISC_AND_TRACK = /^(\d)-(\d{2})[\s._-]+(?=\S)/;
@@ -38,6 +39,12 @@ interface Folder {
   path: string[];
   audio: Entry[];
   images: TorboxFile[];
+  epubs: TorboxFile[];
+}
+
+export interface LibraryEpub {
+  name: string;
+  url: string;
 }
 
 /** Turns TorBox items into albums, one for each folder that holds audio. */
@@ -45,9 +52,57 @@ export function buildAlbums(source: Source, items: TorboxItem[]): Album[] {
   return items
     .filter((item) => item.download_finished && item.download_present)
     .flatMap((item) => {
-      const folders = [...foldersOf(item)].filter(([, folder]) => folder.audio.length > 0);
-      return folders.map(([key, folder]) => toAlbum(source, item, key, folder, folders.length));
+      const allFolders = [...foldersOf(item)];
+      const itemEpub = allFolders.flatMap(([, f]) => f.epubs)[0] ?? null;
+      const folders = allFolders.filter(([, folder]) => folder.audio.length > 0);
+      return folders.map(([key, folder]) => toAlbum(source, item, key, folder, folders.length, itemEpub));
     });
+}
+
+/** Collects all EPUB files across finished TorBox items so standalone EPUBs can link to audiobooks. */
+export function collectEpubs(source: Source, items: TorboxItem[]): LibraryEpub[] {
+  const out: LibraryEpub[] = [];
+  for (const item of items) {
+    if (!item.download_finished || !item.download_present) continue;
+    for (const file of item.files ?? []) {
+      const fileName = file.name.split("/").at(-1) ?? file.name;
+      if (!EPUB.test(fileName)) continue;
+      out.push({
+        name: `${item.name} ${fileName}`,
+        url: `/api/files/${source}/${item.id}/${file.id}`,
+      });
+    }
+  }
+  return out;
+}
+
+/** Matches standalone EPUBs in TorBox to audiobooks that don't already have a bundled EPUB. */
+export function linkEpubsToAudiobooks(albums: Album[], epubs: LibraryEpub[]): Album[] {
+  if (epubs.length === 0) return albums;
+  const indexed = epubs.map((epub) => ({ epub, key: normalizeKey(epub.name), words: titleWords(epub.name) }));
+  return albums.map((album) => {
+    if (album.kind !== "audiobook" || album.epubUrl) return album;
+    const bookKey = normalizeKey(album.title);
+    const bookWords = [...titleWords(album.title)];
+    if (bookWords.length === 0) return album;
+    const match = indexed.find(({ key, words }) => {
+      if (bookKey.length >= 5 && key.includes(bookKey)) return true;
+      const hits = bookWords.filter((w) => words.has(w)).length;
+      return bookWords.length >= 2 ? hits >= bookWords.length : hits === 1 && bookWords[0]!.length >= 5;
+    });
+    return match ? { ...album, epubUrl: match.epub.url } : album;
+  });
+}
+
+function titleWords(text: string): Set<string> {
+  const stop = new Set(["the", "and", "for", "with", "from", "epub", "audiobook", "book", "unabridged", "abridged"]);
+  const words = text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stop.has(w));
+  return new Set(words);
 }
 
 /** Groups saved Easynews tracks by artist + album into playable Album objects. */
@@ -105,13 +160,14 @@ export function collateAlbums(albums: Album[]): Album[] {
     const ranked = [...group].sort((a, b) => albumQualityScore(b) - albumQualityScore(a));
     const primary = ranked[0]!;
     const artUrls = [...new Set(ranked.flatMap((a) => a.artUrls))];
+    const epubUrl = ranked.find((a) => a.epubUrl)?.epubUrl ?? null;
     const versions: AlbumVersion[] = ranked.map((a) => ({
       id: a.id,
       format: primaryFormatOf(a),
       tracks: a.tracks,
       download: a.download,
     }));
-    return { ...primary, artUrls, versions };
+    return { ...primary, artUrls, versions, ...(epubUrl ? { epubUrl } : {}) };
   });
 }
 
@@ -164,7 +220,7 @@ function foldersOf(item: TorboxItem): Map<string, Folder> {
 
     const key = path.join("/");
     let folder = folders.get(key);
-    if (!folder) folders.set(key, (folder = { path, audio: [], images: [] }));
+    if (!folder) folders.set(key, (folder = { path, audio: [], images: [], epubs: [] }));
 
     const dot = fileName.lastIndexOf(".");
     const ext = fileName.slice(dot + 1).toLowerCase();
@@ -173,12 +229,21 @@ function foldersOf(item: TorboxItem): Map<string, Folder> {
       folder.audio.push({ file, base: fileName.slice(0, dot), ext, disc });
     } else if (IMAGE.test(fileName)) {
       folder.images.push(file);
+    } else if (EPUB.test(fileName)) {
+      folder.epubs.push(file);
     }
   }
   return folders;
 }
 
-function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, siblings: number): Album {
+function toAlbum(
+  source: Source,
+  item: TorboxItem,
+  key: string,
+  folder: Folder,
+  siblings: number,
+  fallbackEpub: TorboxFile | null = null,
+): Album {
   const names = folder.path.length > 0 ? folder.path : [item.name.replace(/\.[a-z0-9]{2,4}$/i, "")];
   const info = parseAlbumName(names.at(-1)!, names.at(-2));
   const url = (file: TorboxFile) => `/api/files/${source}/${item.id}/${file.id}`;
@@ -202,6 +267,7 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, 
   );
 
   const cover = folder.images.find((file) => COVER_NAME.test(file.name.split("/").at(-1)!)) ?? folder.images[0];
+  const epub = folder.epubs[0] ?? fallbackEpub;
   const chapterMatches = folder.audio.filter((entry) => CHAPTER_TRACK_RE.test(entry.base)).length;
   const looksLikeChapters = folder.audio.length >= 3 && chapterMatches >= Math.ceil(folder.audio.length * 0.5);
   // Split MP3 audiobooks often name every file "<Book Title> 01.mp3", "<Book Title> 02.mp3", etc.
@@ -226,6 +292,7 @@ function toAlbum(source: Source, item: TorboxItem, key: string, folder: Folder, 
     needsLookup: isAudiobook ? true : info.artist !== null,
     edited: false,
     kind: isAudiobook ? "audiobook" : "music",
+    ...(epub ? { epubUrl: url(epub) } : {}),
   };
 }
 

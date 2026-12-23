@@ -15,6 +15,7 @@ import { Books } from "./screens/Books";
 import { CatalogueAlbum, CatalogueArtist, CatalogueBook, FreeAlbum } from "./screens/Catalogue";
 import { Home } from "./screens/Home";
 import { Albums, Artist, Artists, Library, Liked, PlaylistScreen, SavedScreen, Wishlist } from "./screens/Library";
+import { ReadScreen } from "./screens/ReadScreen";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { StatsScreen } from "./screens/Stats";
@@ -241,6 +242,7 @@ function Screen({ route }: { route: Route }) {
     case "artists": return <Artists />;
     case "artist": return <Artist name={route.name} />;
     case "album": return <AlbumScreen id={route.id} />;
+    case "read": return <ReadScreen id={route.id} />;
     case "liked": return <Liked />;
     case "playlist": return <PlaylistScreen id={route.id} />;
     case "wishlist": return <Wishlist />;

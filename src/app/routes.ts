@@ -5,7 +5,7 @@ export type Tab = "home" | "search" | "library" | "books";
 
 export type Route =
   | { page: Tab | "albums" | "artists" | "liked" | "wishlist" | "saved" | "stats" | "settings" }
-  | { page: "album" | "playlist" | "catalogue-artist" | "catalogue-album"; id: string }
+  | { page: "album" | "read" | "playlist" | "catalogue-artist" | "catalogue-album"; id: string }
   | { page: "catalogue-book"; book: CatalogBook }
   | { page: "artist"; name: string }
   | { page: "free-album"; site: FreeSite; id: string };

@@ -47,6 +47,24 @@ export interface Album {
   kind?: "music" | "audiobook";
   /** Alternate format copies (e.g. MP3 alongside FLAC) collated under this album. */
   versions?: AlbumVersion[];
+  /** Optional linked EPUB file URL on TorBox (bundled or matched from the library). */
+  epubUrl?: string | null;
+}
+
+export interface EpubChapter {
+  id: string;
+  title: string;
+  paragraphs: string[];
+  /** Cumulative word counts at the end of each paragraph (same length as paragraphs). */
+  wordOffsets: number[];
+  words: number;
+}
+
+export interface EpubBook {
+  title: string;
+  author: string | null;
+  chapters: EpubChapter[];
+  totalWords: number;
 }
 
 export interface CatalogBook {

@@ -269,3 +269,105 @@ export async function searchAudiobookTorrents(
   }
   return [...byKey.values()];
 }
+
+const KNABEN_EBOOK_CATS = [9000000, 9001000];
+
+export async function searchEpubTorrents(
+  env: KnabenEnv & ApibayEnv,
+  query: string,
+): Promise<TorrentRelease[]> {
+  const cleaned = cleanSearchQuery(query);
+  if (!cleaned) return [];
+
+  const knabenUrl = env.KNABEN_API_URL ?? "https://api.knaben.org/v1";
+  const apibayBase = env.APIBAY_API_URL ?? "https://apibay.org";
+
+  const fetchKnaben = async (q: string, cats?: number[]): Promise<TorrentRelease[]> => {
+    const res = await fetch(knabenUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        query: q,
+        ...(cats ? { categories: cats } : {}),
+        order_by: "seeders",
+        order_direction: "desc",
+        size: 30,
+        hide_unsafe: true,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { hits?: KnabenHit[] };
+    const out: TorrentRelease[] = [];
+    for (const hit of data.hits ?? []) {
+      const title = hit.title?.trim();
+      if (!title) continue;
+      const hash = extractHash(hit);
+      const magnet = hit.magnetUrl || (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}` : null);
+      if (!magnet) continue;
+      out.push({
+        id: hash ?? hit.id ?? magnet,
+        title,
+        hash,
+        magnet,
+        sizeBytes: typeof hit.bytes === "number" ? hit.bytes : 0,
+        seeders: typeof hit.seeders === "number" ? hit.seeders : 0,
+        peers: typeof hit.peers === "number" ? hit.peers : 0,
+        tracker: hit.tracker ?? null,
+        format: /\bepub\b/i.test(title) ? "EPUB" : /\bpdf\b/i.test(title) ? "PDF" : "EBOOK",
+        cached: false,
+        files: [],
+      });
+    }
+    return out;
+  };
+
+  const fetchApibayEbooks = async (q: string): Promise<TorrentRelease[]> => {
+    const url = new URL("/q.php", apibayBase);
+    url.searchParams.set("q", q);
+    url.searchParams.set("cat", "601"); // TPB category 601 = E-books
+    const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return [];
+    const items = (await res.json()) as ApibayItem[];
+    if (!Array.isArray(items)) return [];
+    const out: TorrentRelease[] = [];
+    for (const item of items) {
+      const hash = item.info_hash?.trim().toLowerCase() ?? "";
+      const title = item.name?.trim() ?? "";
+      if (!title || !/^[a-f0-9]{40}$/.test(hash) || hash === ZERO_HASH) continue;
+      out.push({
+        id: hash,
+        title,
+        hash,
+        magnet: `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}`,
+        sizeBytes: Number(item.size) || 0,
+        seeders: Number(item.seeders) || 0,
+        peers: Number(item.leechers) || 0,
+        tracker: "TPB",
+        format: /\bepub\b/i.test(title) ? "EPUB" : /\bpdf\b/i.test(title) ? "PDF" : "EBOOK",
+        cached: false,
+        files: [],
+      });
+    }
+    return out;
+  };
+
+  const settled = await Promise.allSettled([
+    fetchKnaben(`${cleaned} epub`, KNABEN_EBOOK_CATS),
+    fetchKnaben(`${cleaned} epub`),
+    fetchApibayEbooks(`${cleaned} epub`),
+  ]);
+
+  const byKey = new Map<string, TorrentRelease>();
+  for (const res of settled) {
+    if (res.status !== "fulfilled") continue;
+    for (const item of res.value) {
+      const key = item.hash ?? item.id;
+      const existing = byKey.get(key);
+      if (!existing || item.seeders > existing.seeders) {
+        byKey.set(key, item);
+      }
+    }
+  }
+  return [...byKey.values()];
+}
