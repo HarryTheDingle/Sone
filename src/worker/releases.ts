@@ -6,7 +6,7 @@ export interface ReleaseEnv {
   GITHUB_TOKEN?: string;
 }
 
-const REPO = "HarryTheDingle/debridspot";
+const REPO = "HarryTheDingle/Sone";
 const TAG = `v${release.version}`;
 
 /** The newest version of the phone app. */

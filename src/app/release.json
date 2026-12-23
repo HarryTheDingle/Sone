@@ -1,4 +1,4 @@
 {
-  "version": "1.0.0",
-  "notes": "The first version of Sone."
+  "version": "1.1.0",
+  "notes": "Play & stream via Easynews and add albums or audiobooks via TorBox directly in the Sone phone app, plus stricter audiobook title matching and automatic cleanup of mismatched book names."
 }

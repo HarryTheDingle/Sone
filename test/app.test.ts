@@ -17,7 +17,7 @@ describe("phone app updates", () => {
     const response = await worker.fetch(new Request("http://localhost/api/app"), { DEV_USER_EMAIL: "me@example.com" } as Env);
     expect(await response.json()).toEqual({
       ...release,
-      page: `https://github.com/HarryTheDingle/debridspot/releases/tag/v${release.version}`,
+      page: `https://github.com/HarryTheDingle/Sone/releases/tag/v${release.version}`,
     });
     expect(release.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
