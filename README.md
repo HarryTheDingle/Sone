@@ -4,7 +4,7 @@ A private website, with phone apps, for playing the music saved in your TorBox a
 
 ## Put it online
 
-1. In Cloudflare, go to **Workers & Pages > Create application > GitHub** and choose this repository. Set the build command to `npm run build` and keep the deploy command as `npx wrangler deploy`. The Worker must be named `debridspot`.
+1. In Cloudflare, go to **Workers & Pages > Create application > GitHub** and choose this repository. Set the build command to `npm run build` and keep the deploy command as `npx wrangler deploy`. The Worker must be named `sone`.
 2. Open the Worker's **Access** tab, choose **Protect this Worker behind Access**, then **All traffic**. In Zero Trust, edit the new application's policy so it allows only the email addresses that should get in, and add **One-time PIN** as a login method.
 3. In the Worker's **Settings > Variables and Secrets**, add a secret called `TORBOX_API_KEY` with the API key from your TorBox settings.
 4. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN` to your Zero Trust team domain and `ACCESS_AUD` to the Access application's audience (AUD) tag, found under its **Additional settings**. If you recreate the Access application, update `ACCESS_AUD`.

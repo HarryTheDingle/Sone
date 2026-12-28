@@ -1,9 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "debridspot",
+  "name": "sone",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-17",
-  // Which Cloudflare Access sign-in to trust. Neither value is secret.
+  // Preserves dashboard variables such as ALLOWED_EMAILS without committing emails to Git.
+  "keep_vars": true,
+  // Optional Cloudflare Access fallback. Neither value is secret.
   "vars": {
     "ACCESS_TEAM_DOMAIN": "late-voice-d325.cloudflareaccess.com",
     "ACCESS_AUD": "5639529e189f1b0d465e2662d043660d9add65aad2620e6705e4977cbb1a277b"

@@ -14,7 +14,7 @@ android {
         // The build on GitHub sets these. Android only installs an update with a higher code.
         versionCode((findProperty("soneBuild") ?: "1").toInteger())
         versionName(findProperty("soneVersion") ?: "0.0.0")
-        buildConfigField("String", "SONE_SERVER", "\"${findProperty("soneServer") ?: "https://debridspot.hedigital.workers.dev"}\"")
+        buildConfigField("String", "SONE_SERVER", "\"${findProperty("soneServer") ?: "https://sone.hedigital.workers.dev"}\"")
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
