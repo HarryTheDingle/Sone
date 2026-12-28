@@ -7,6 +7,7 @@ import { AudiobooksPage } from "./AudiobooksPage";
 import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, UnifiedSearchPage } from "./DiscoverPage";
 import { FreeAlbumPage, FreePage } from "./FreePage";
 import { HomePage } from "./HomePage";
+import { InstallAppBanner } from "./InstallAppBanner";
 import { Logo } from "./Logo";
 import { BackIcon, ForwardIcon, RefreshIcon, SearchIcon } from "./icons";
 import { ownedLookup } from "./owned";
@@ -339,6 +340,7 @@ function SignedInApp({
             </header>
 
             <main>
+              <InstallAppBanner say={say} />
               {error && (
                 <div className="notice" role="alert">
                   <p>{error}</p>
@@ -417,6 +419,7 @@ function Page({
         onScopeChange={onScopeChange}
         accent={accent}
         onAccentChange={onAccentChange}
+        say={say}
       />
     );
   }

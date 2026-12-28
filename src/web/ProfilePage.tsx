@@ -1,5 +1,6 @@
 import { ACCENTS, type Accent } from "../app/theme";
 import type { Album, UserProfile } from "../shared/types";
+import { InstallAppCard } from "./InstallAppBanner";
 import type { LibraryScope } from "./useLibrary";
 import { useShared } from "./usePersonal";
 
@@ -10,9 +11,10 @@ interface ProfilePageProps {
   onScopeChange(scope: LibraryScope): void;
   accent: Accent;
   onAccentChange(accent: Accent): void;
+  say(message: string): void;
 }
 
-export function ProfilePage({ profile, albums, scope, onScopeChange, accent, onAccentChange }: ProfilePageProps) {
+export function ProfilePage({ profile, albums, scope, onScopeChange, accent, onAccentChange, say }: ProfilePageProps) {
   const { personal } = useShared();
   const musicCount = albums.filter((a) => a.kind !== "audiobook").length;
   const audiobookCount = albums.filter((a) => a.kind === "audiobook").length;
@@ -94,6 +96,8 @@ export function ProfilePage({ profile, albums, scope, onScopeChange, accent, onA
           </button>
         </div>
       </div>
+
+      <InstallAppCard say={say} />
 
       <div className="profile-card">
         <h2>Switch Account</h2>

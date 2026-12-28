@@ -2089,4 +2089,74 @@ input[type="range"]::-moz-range-thumb {
   flex: 1;
 }
 
+/* Install Phone App Prompt */
+.install-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, transparent), var(--card) 72%);
+}
+
+.install-banner-text {
+  display: grid;
+  gap: 0.15rem;
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.install-banner-text strong {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.install-banner-text span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.install-banner-actions,
+.install-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.install-banner-actions .primary,
+.install-banner-actions .secondary,
+.install-card-actions .primary,
+.install-card-actions .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.85rem;
+}
+
+.install-banner-actions .primary,
+.install-card-actions .primary {
+  color: var(--on-accent);
+}
+
+.install-dismiss {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.install-dismiss:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--text);
+}
+
+
 
