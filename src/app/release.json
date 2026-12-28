@@ -1,4 +1,4 @@
 {
-  "version": "1.1.8",
-  "notes": "Adds Stremio QR code & link.stremio.com pairing login alongside email & password across web, iOS, and Android."
+  "version": "1.1.9",
+  "notes": "Hides songs, albums, and audiobooks without available TorBox or Easynews sources when searching."
 }

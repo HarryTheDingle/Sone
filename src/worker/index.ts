@@ -196,7 +196,8 @@ export default {
         const q = url.searchParams.get("q") ?? "";
         const rawType = url.searchParams.get("type") ?? "all";
         const type = rawType === "album" || rawType === "artist" ? rawType : "all";
-        return json(await discoverSearch(env, q, type));
+        const availableOnly = url.searchParams.get("availableOnly") === "1" || url.searchParams.get("availableOnly") === "true";
+        return json(await discoverSearch(env, q, type, availableOnly));
       }
       if (url.pathname === "/api/discover/related") {
         const artist = url.searchParams.get("artist") ?? "";
@@ -217,7 +218,8 @@ export default {
       if (free) return json(await freeAlbum(env, free[1] as FreeSite, free[2]!));
       if (url.pathname === "/api/audiobooks/search") {
         const q = url.searchParams.get("q") ?? "";
-        return json(await searchAudiobooks(env, q));
+        const availableOnly = url.searchParams.get("availableOnly") === "1" || url.searchParams.get("availableOnly") === "true";
+        return json(await searchAudiobooks(env, q, availableOnly));
       }
       if (url.pathname === "/api/epub/search") {
         const q = url.searchParams.get("q") ?? "";
@@ -545,21 +547,101 @@ async function parseTorboxEpub(env: Env, path: string) {
   return await parseEpub(buffer);
 }
 
+const SOURCE_STOPWORDS = new Set([
+  "the", "and", "for", "with", "from", "feat", "ft", "remastered", "remaster", "deluxe",
+  "edition", "version", "single", "album", "flac", "mp3", "320", "24bit", "audiobook", "unabridged",
+  "abridged", "explicit", "clean", "bonus", "track", "tracks", "disc", "cd",
+]);
+
+function sourceTokens(text: string): Set<string> {
+  const words = text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !SOURCE_STOPWORDS.has(w));
+  return new Set(words);
+}
+
+function buildSourceCorpus(
+  torrents: import("../shared/types").TorrentRelease[],
+  easynews: import("../shared/types").EasynewsRelease[],
+): Set<string>[] {
+  const entries: Set<string>[] = [];
+  for (const t of torrents) {
+    const base = sourceTokens(t.title);
+    if (base.size > 0) entries.push(base);
+    for (const f of t.files ?? []) {
+      const ft = sourceTokens(`${t.title} ${f.name}`);
+      if (ft.size > 0) entries.push(ft);
+    }
+  }
+  for (const e of easynews) {
+    const et = sourceTokens(`${e.filename} ${e.title}`);
+    if (et.size > 0) entries.push(et);
+  }
+  return entries;
+}
+
+function matchesSourceCorpus(title: string, artist: string | null, corpus: Set<string>[]): boolean {
+  if (corpus.length === 0) return false;
+  const titleWords = [...sourceTokens(title)];
+  if (titleWords.length === 0) return false;
+  const artistWords = artist ? [...sourceTokens(artist)] : [];
+  const needed = Math.max(1, Math.ceil(titleWords.length * 0.65));
+
+  for (const entry of corpus) {
+    let hits = 0;
+    for (const w of titleWords) {
+      if (entry.has(w)) hits += 1;
+    }
+    if (hits < needed) continue;
+    // For short 1-2 word titles, require at least one artist token match when artist is known.
+    if (titleWords.length <= 2 && artistWords.length > 0) {
+      if (!artistWords.some((a) => entry.has(a))) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 async function discoverSearch(
   env: Env,
   query: string,
   type: "all" | "album" | "artist",
+  availableOnly = false,
 ) {
-  try {
-    const dz = await searchDeezerCatalog(env, query, type);
-    if (dz.albums.length > 0 || dz.artists.length > 0) return dz;
-  } catch (error) {
-    console.warn("Deezer catalog search failed, falling back to MusicBrainz", error);
+  const catalogPromise = (async () => {
+    try {
+      const dz = await searchDeezerCatalog(env, query, type);
+      if (dz.albums.length > 0 || dz.artists.length > 0 || (dz.tracks?.length ?? 0) > 0) return dz;
+    } catch (error) {
+      console.warn("Deezer catalog search failed, falling back to MusicBrainz", error);
+    }
+    return await searchCatalog(env, query, type);
+  })();
+
+  if (!availableOnly || !query.trim()) {
+    return await catalogPromise;
   }
-  return await searchCatalog(env, query, type);
+
+  const [catalog, releases] = await Promise.all([
+    catalogPromise,
+    searchReleases(env, query, false).catch(() => null),
+  ]);
+  if (!releases) return catalog;
+
+  const corpus = buildSourceCorpus(releases.torrents, releases.easynews);
+  return {
+    ...catalog,
+    albums: catalog.albums.filter((a) => matchesSourceCorpus(a.title, a.artist, corpus)),
+    tracks: (catalog.tracks ?? []).filter(
+      (t) => matchesSourceCorpus(t.title, t.artist, corpus) || matchesSourceCorpus(t.album, t.artist, corpus),
+    ),
+  };
 }
 
-async function searchAudiobooks(env: Env, query: string) {
+async function searchAudiobooks(env: Env, query: string, availableOnly = false) {
   const trimmed = query.trim();
   if (!trimmed) return { query: trimmed, books: [], torrents: [], easynews: [] };
 
@@ -570,7 +652,7 @@ async function searchAudiobooks(env: Env, query: string) {
     easynewsEnabled ? searchEasynews(env, `${trimmed} audiobook`, 20) : Promise.resolve([]),
   ]);
 
-  const books = booksRes.status === "fulfilled" ? booksRes.value : [];
+  let books = booksRes.status === "fulfilled" ? booksRes.value : [];
   let torrents = torrentsRes.status === "fulfilled" ? torrentsRes.value : [];
   const easynews = easynewsRes.status === "fulfilled" ? easynewsRes.value : [];
 
@@ -588,6 +670,10 @@ async function searchAudiobooks(env: Env, query: string) {
   }
 
   torrents.sort((a, b) => Number(b.cached) - Number(a.cached) || b.seeders - a.seeders);
+  if (availableOnly) {
+    const corpus = buildSourceCorpus(torrents, easynews);
+    books = books.filter((b) => matchesSourceCorpus(b.title, b.author, corpus));
+  }
   return { query: trimmed, books, torrents, easynews };
 }
 

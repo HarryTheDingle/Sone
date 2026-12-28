@@ -108,11 +108,11 @@ function EverywhereResults({
   const local = useMemo(() => (wanted ? search(albums, wanted) : null), [albums, wanted]);
 
   const catalogue = useLoaded<DiscoverSearchResult>(
-    settled ? `/api/discover/search?q=${encodeURIComponent(settled)}&type=all` : null,
+    settled ? `/api/discover/search?q=${encodeURIComponent(settled)}&type=all&availableOnly=1` : null,
     "Couldn't search music.",
   );
   const books = useLoaded<AudiobookSearchResponse>(
-    settled ? `/api/audiobooks/search?q=${encodeURIComponent(settled)}` : null,
+    settled ? `/api/audiobooks/search?q=${encodeURIComponent(settled)}&availableOnly=1` : null,
     "Couldn't search audiobooks.",
   );
   const free = useLoaded<FreeSearchResult>(

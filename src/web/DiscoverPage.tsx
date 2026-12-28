@@ -79,7 +79,7 @@ export function UnifiedSearchPage({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    request<DiscoverSearchResult>(`/api/discover/search?q=${encodeURIComponent(debouncedQuery)}&type=all`)
+    request<DiscoverSearchResult>(`/api/discover/search?q=${encodeURIComponent(debouncedQuery)}&type=all&availableOnly=1`)
       .then((res) => {
         if (!cancelled) setCatalog(res);
       })
