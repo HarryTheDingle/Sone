@@ -1,4 +1,4 @@
 {
-  "version": "1.1.7",
-  "notes": "Switches Sone server to https://sone.hedigital.workers.dev with Lumen account sign-in."
+  "version": "1.1.8",
+  "notes": "Adds Stremio QR code & link.stremio.com pairing login alongside email & password across web, iOS, and Android."
 }

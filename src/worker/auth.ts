@@ -5,6 +5,8 @@ export interface AuthEnv {
   ALLOWED_EMAILS?: string;
   /** Overridden in tests if needed. Defaults to https://api.strem.io */
   STREMIO_API_URL?: string;
+  /** Overridden in tests if needed. Defaults to https://link.stremio.com */
+  STREMIO_LINK_URL?: string;
   /** Optional Cloudflare Access fallback: e.g. https://yourteam.cloudflareaccess.com */
   ACCESS_TEAM_DOMAIN?: string;
   /** Optional Cloudflare Access application audience tag. */
@@ -18,6 +20,15 @@ export type AuthResult =
 
 export type LoginResult =
   | { ok: true; token: string; email: string }
+  | { ok: false; status: 400 | 401 | 403 | 503; message: string };
+
+export type QrCreateResult =
+  | { ok: true; code: string; link: string; qrcode: string }
+  | { ok: false; status: 503; message: string };
+
+export type QrPollResult =
+  | { ok: true; status: "pending" }
+  | { ok: true; status: "ok"; token: string; email: string }
   | { ok: false; status: 400 | 401 | 403 | 503; message: string };
 
 export const SESSION_COOKIE = "sone_session";
@@ -160,6 +171,75 @@ export async function loginWithStremio(
   if (stremioCache.size > 5000) stremioCache.clear();
   stremioCache.set(hash, { email: verifiedEmail, until: Date.now() + 10 * 60 * 1000 });
   return { ok: true, token, email: verifiedEmail };
+}
+
+/** Creates a Stremio QR / 4-character link code via link.stremio.com. */
+export async function createStremioLink(env: AuthEnv): Promise<QrCreateResult> {
+  if (!parseAllowedEmails(env)) {
+    return { ok: false, status: 503, message: "Lumen sign-in isn't enabled yet. Add ALLOWED_EMAILS in Cloudflare." };
+  }
+  const base = (env.STREMIO_LINK_URL ?? "https://link.stremio.com").replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${base}/api/v2/create?type=Create`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return { ok: false, status: 503, message: "Couldn't create a Stremio QR code right now." };
+    const data = (await res.json()) as { result?: { code?: unknown; link?: unknown; qrcode?: unknown } | null };
+    const code = typeof data?.result?.code === "string" ? data.result.code.trim() : "";
+    if (!code) return { ok: false, status: 503, message: "Stremio didn't return a pairing code." };
+    const link = typeof data?.result?.link === "string" && data.result.link.trim()
+      ? data.result.link.trim()
+      : `https://link.stremio.com/${encodeURIComponent(code)}`;
+    const qrcode = typeof data?.result?.qrcode === "string" && data.result.qrcode.trim()
+      ? data.result.qrcode.trim()
+      : `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=12&data=${encodeURIComponent(link)}`;
+    return { ok: true, code, link, qrcode };
+  } catch {
+    return { ok: false, status: 503, message: "Couldn't reach Stremio link service right now." };
+  }
+}
+
+/** Polls a Stremio link code and verifies the resulting authKey against ALLOWED_EMAILS. */
+export async function pollStremioLink(codeInput: string, env: AuthEnv): Promise<QrPollResult> {
+  const allowed = parseAllowedEmails(env);
+  if (!allowed) {
+    return { ok: false, status: 503, message: "Lumen sign-in isn't enabled yet. Add ALLOWED_EMAILS in Cloudflare." };
+  }
+  const code = codeInput.trim();
+  if (!code || code.length > 32) {
+    return { ok: false, status: 400, message: "Missing pairing code." };
+  }
+  const base = (env.STREMIO_LINK_URL ?? "https://link.stremio.com").replace(/\/+$/, "");
+  let data: { result?: { confirmed?: unknown; authKey?: unknown } | null; error?: { code?: unknown; message?: unknown } };
+  try {
+    const res = await fetch(`${base}/api/v2/read?type=Read&code=${encodeURIComponent(code)}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    data = (await res.json()) as typeof data;
+  } catch {
+    return { ok: false, status: 503, message: "Couldn't check Stremio pairing status." };
+  }
+
+  const token = typeof data?.result?.authKey === "string" ? data.result.authKey.trim() : "";
+  if (!token) {
+    return { ok: true, status: "pending" };
+  }
+
+  let email: string | null;
+  try {
+    email = await verifyStremioKey(token, env);
+  } catch {
+    return { ok: false, status: 503, message: "Couldn't verify your Stremio account right now." };
+  }
+  if (!email) {
+    return { ok: false, status: 401, message: "Stremio didn't return an email for this account." };
+  }
+  if (!allowed.has(email)) {
+    return { ok: false, status: 403, message: "This Lumen account isn't allowed on this Sone server." };
+  }
+  return { ok: true, status: "ok", token, email };
 }
 
 /**

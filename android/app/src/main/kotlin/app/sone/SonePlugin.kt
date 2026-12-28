@@ -80,6 +80,12 @@ class SonePlugin : Plugin() {
 
     @PluginMethod
     fun signIn(call: PluginCall) {
+        val directToken = call.getString("token")
+        if (!directToken.isNullOrEmpty()) {
+            Server.signIn(directToken)
+            call.resolve(JSObject().put("signedIn", true))
+            return
+        }
         val email = call.getString("email")
         val password = call.getString("password")
         if (!email.isNullOrEmpty() && !password.isNullOrEmpty()) {

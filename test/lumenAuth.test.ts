@@ -88,4 +88,60 @@ describe("Lumen / Stremio authentication", () => {
     );
     expect(res.status).toBe(403);
   });
+
+  it("creates a Stremio QR link code and signs in once approved for an allowed email", async () => {
+    let approved = false;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v2/create")) {
+        return new Response(JSON.stringify({ result: { code: "WXYZ", link: "https://link.stremio.com/WXYZ", qrcode: "https://qr.test/WXYZ.png" } }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/v2/read")) {
+        return new Response(
+          JSON.stringify(approved ? { result: { confirmed: true, authKey: "qr-auth-key-999" } } : { result: { confirmed: false } }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/getUser")) {
+        return new Response(JSON.stringify({ result: { _id: "u2", email: "bob@example.com" } }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const env = makeEnv({ STREMIO_LINK_URL: "https://link.test" });
+    const createRes = await worker.fetch(
+      new Request(`${SITE}/api/auth/qr/create`, { method: "POST", headers: { Origin: SITE } }),
+      env,
+    );
+    expect(createRes.status).toBe(200);
+    expect(await createRes.json()).toMatchObject({ code: "WXYZ", link: "https://link.stremio.com/WXYZ" });
+
+    const pendingRes = await worker.fetch(
+      new Request(`${SITE}/api/auth/qr/poll`, {
+        method: "POST",
+        headers: { Origin: SITE, "Content-Type": "application/json" },
+        body: JSON.stringify({ code: "WXYZ" }),
+      }),
+      env,
+    );
+    expect(pendingRes.status).toBe(200);
+    expect(await pendingRes.json()).toEqual({ status: "pending" });
+
+    approved = true;
+    const okRes = await worker.fetch(
+      new Request(`${SITE}/api/auth/qr/poll`, {
+        method: "POST",
+        headers: { Origin: SITE, "Content-Type": "application/json" },
+        body: JSON.stringify({ code: "WXYZ" }),
+      }),
+      env,
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("Set-Cookie")).toContain("sone_session=qr-auth-key-999");
+    expect(await okRes.json()).toEqual({ status: "ok", token: "qr-auth-key-999", email: "bob@example.com" });
+  });
 });

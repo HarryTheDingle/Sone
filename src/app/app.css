@@ -2270,5 +2270,27 @@ main > .loading {
   margin-top: 4px;
 }
 
+.qr-frame {
+  margin: 6px auto 2px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #ffffff;
+  width: fit-content;
+}
+
+.qr-frame img {
+  display: block;
+  border-radius: 6px;
+}
+
+.qr-code {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  color: var(--text);
+}
+
+
 
 

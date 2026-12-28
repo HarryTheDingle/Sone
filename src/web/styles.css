@@ -2050,5 +2050,43 @@ input[type="range"]::-moz-range-thumb {
   padding: 0.8rem 1.25rem;
   margin-top: 0.25rem;
   color: var(--on-accent);
+  text-align: center;
 }
+
+.web-signin-form,
+.web-signin-qr {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.qr-frame {
+  margin: 0.25rem auto;
+  padding: 0.75rem;
+  border-radius: 16px;
+  background: #ffffff;
+  width: fit-content;
+}
+
+.qr-frame img {
+  display: block;
+  border-radius: 6px;
+}
+
+.qr-code {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  color: var(--text);
+}
+
+.qr-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.qr-actions button {
+  flex: 1;
+}
+
 

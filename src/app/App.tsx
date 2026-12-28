@@ -54,6 +54,14 @@ export function App({ isSignedIn, accent: savedAccent, recent }: Props) {
     return null;
   }, []);
 
+  const signInToken = useCallback(async (token: string): Promise<string | null> => {
+    const result = await native.signIn({ token });
+    if (!result.signedIn) return result.error || "Couldn't save your Stremio session.";
+    setSession("in");
+    setVisit((n) => n + 1);
+    return null;
+  }, []);
+
   const signOut = useCallback(async () => {
     await forget();
     await native.write({ key: "recent", value: "" });
@@ -72,7 +80,10 @@ export function App({ isSignedIn, accent: savedAccent, recent }: Props) {
       {session === "out" ? (
         <>
           <Halo color={ACCENTS[accent]} />
-          <SignIn onSignIn={(email, password) => signIn(email, password)} />
+          <SignIn
+            onSignIn={(email, password) => signIn(email, password)}
+            onSignInToken={(token) => signInToken(token)}
+          />
         </>
       ) : (
         <Listening

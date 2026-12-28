@@ -88,10 +88,69 @@ export function App() {
 }
 
 function WebSignIn({ onSignedIn }: { onSignedIn(): void }) {
+  const [mode, setMode] = useState<"password" | "qr">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ code: string; link: string; qrcode: string } | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
+
+  const startQr = useCallback(async () => {
+    setQrLoading(true);
+    setError(null);
+    setQr(null);
+    try {
+      const res = await fetch("/api/auth/qr/create", { method: "POST", credentials: "same-origin" });
+      const body = (await res.json().catch(() => null)) as { code?: string; link?: string; qrcode?: string; error?: string } | null;
+      if (!res.ok || !body?.code || !body.link || !body.qrcode) {
+        setError(body?.error || "Couldn't generate a Stremio QR code.");
+        return;
+      }
+      setQr({ code: body.code, link: body.link, qrcode: body.qrcode });
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setQrLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "qr") return;
+    void startQr();
+  }, [mode, startQr]);
+
+  useEffect(() => {
+    if (mode !== "qr" || !qr) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/auth/qr/poll", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ code: qr.code }),
+        });
+        const body = (await res.json().catch(() => null)) as { status?: string; error?: string } | null;
+        if (!alive) return;
+        if (res.ok && body?.status === "ok") {
+          onSignedIn();
+          return;
+        }
+        if (!res.ok) {
+          setError(body?.error || "That account isn't allowed on this Sone server.");
+          setQr(null);
+        }
+      } catch {
+        // Keep polling on transient network blips.
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [mode, qr, onSignedIn]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -120,37 +179,84 @@ function WebSignIn({ onSignedIn }: { onSignedIn(): void }) {
 
   return (
     <main className="web-signin">
-      <form className="web-signin-card" onSubmit={(e) => void submit(e)}>
+      <div className="web-signin-card">
         <Logo />
         <h1>Sone</h1>
-        <p className="web-signin-sub">Sign in with your Lumen account.</p>
-        <label>
-          <span>Email</span>
-          <input
-            type="email"
-            autoComplete="username"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          <span>Password</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            placeholder="Lumen password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
-        {error && <p className="web-signin-error" role="alert">{error}</p>}
-        <button type="submit" className="primary" disabled={busy || !email.trim() || !password}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
+        {mode === "password" ? (
+          <form className="web-signin-form" onSubmit={(e) => void submit(e)}>
+            <p className="web-signin-sub">Sign in with your Lumen / Stremio account.</p>
+            <label>
+              <span>Email</span>
+              <input
+                type="email"
+                autoComplete="username"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              <span>Password</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="Lumen password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </label>
+            {error && <p className="web-signin-error" role="alert">{error}</p>}
+            <button type="submit" className="primary" disabled={busy || !email.trim() || !password}>
+              {busy ? "Signing in…" : "Sign in"}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setError(null);
+                setMode("qr");
+              }}
+            >
+              Sign in with Stremio QR code
+            </button>
+          </form>
+        ) : (
+          <div className="web-signin-qr">
+            <p className="web-signin-sub">Scan with your phone or open link.stremio.com to approve.</p>
+            {qrLoading && <p className="web-signin-sub">Generating QR code…</p>}
+            {qr && (
+              <>
+                <div className="qr-frame">
+                  <img src={qr.qrcode} alt={`Stremio pairing QR code ${qr.code}`} width={200} height={200} />
+                </div>
+                <p className="qr-code">{qr.code}</p>
+                <a className="primary" href={qr.link} target="_blank" rel="noreferrer">
+                  Open link.stremio.com
+                </a>
+                <p className="web-signin-sub">Waiting for approval…</p>
+              </>
+            )}
+            {error && <p className="web-signin-error" role="alert">{error}</p>}
+            <div className="qr-actions">
+              <button type="button" className="secondary" onClick={() => void startQr()} disabled={qrLoading}>
+                New code
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setError(null);
+                  setMode("password");
+                }}
+              >
+                Use email &amp; password
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </main>
   );
 }

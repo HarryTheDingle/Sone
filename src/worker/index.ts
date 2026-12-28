@@ -15,7 +15,15 @@ import type {
 import { lookUp, profileStore, saveEdit, store, type AlbumsEnv } from "./albums";
 import { searchApibay, type ApibayEnv } from "./apibay";
 import { isSameBook, searchAudiobookTorrents, searchEpubTorrents, searchOpenLibrary } from "./audiobooks";
-import { authenticate, isLumenAuthEnabled, loginWithStremio, SESSION_COOKIE, type AuthEnv } from "./auth";
+import {
+  authenticate,
+  createStremioLink,
+  isLumenAuthEnabled,
+  loginWithStremio,
+  pollStremioLink,
+  SESSION_COOKIE,
+  type AuthEnv,
+} from "./auth";
 import {
   getDeezerAlbumDetail,
   getDeezerArtistDetail,
@@ -117,6 +125,36 @@ export default {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
           "Set-Cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
+        },
+      });
+    }
+    if (url.pathname === "/api/auth/qr/create") {
+      if (request.method !== "POST") return problem(405, "Method not allowed.");
+      if (request.headers.get("Origin") !== url.origin) return problem(403, "Not allowed from another site.");
+      const created = await createStremioLink(env);
+      if (!created.ok) return problem(created.status, created.message);
+      return json({ code: created.code, link: created.link, qrcode: created.qrcode });
+    }
+    if (url.pathname === "/api/auth/qr/poll") {
+      if (request.method !== "POST") return problem(405, "Method not allowed.");
+      if (request.headers.get("Origin") !== url.origin) return problem(403, "Not allowed from another site.");
+      let body: { code?: unknown };
+      try {
+        body = (await readBody(request)) as { code?: unknown };
+      } catch {
+        return problem(400, "Missing pairing code.");
+      }
+      const polled = await pollStremioLink(typeof body.code === "string" ? body.code : "", env);
+      if (!polled.ok) return problem(polled.status, polled.message);
+      if (polled.status === "pending") return json({ status: "pending" });
+      const secure = url.protocol === "https:" ? "; Secure" : "";
+      const cookie = `${SESSION_COOKIE}=${encodeURIComponent(polled.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`;
+      return new Response(JSON.stringify({ status: "ok", token: polled.token, email: polled.email }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": cookie,
         },
       });
     }
