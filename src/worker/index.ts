@@ -244,11 +244,26 @@ export default {
       }
       const easynewsTrackMatch = url.pathname.match(EASYNEWS_TRACK_ROUTE);
       if (easynewsTrackMatch) {
-        return await streamSavedEasynewsTrack(env, request, decodeURIComponent(easynewsTrackMatch[1]!), auth.email);
+        const res = await streamSavedEasynewsTrack(env, request, decodeURIComponent(easynewsTrackMatch[1]!), auth.email);
+        if (url.searchParams.get("download") === "1" && res.ok) {
+          return withAttachment(res, url.searchParams.get("name") || "track.mp3");
+        }
+        return res;
       }
 
       const file = url.pathname.match(FILE_ROUTE);
-      if (file) return await redirectToFile(env, file[1] as Source, file[2]!, file[3]!);
+      if (file) {
+        if (url.searchParams.get("download") === "1") {
+          return await downloadFileAttachment(
+            env,
+            file[1] as Source,
+            file[2]!,
+            file[3]!,
+            url.searchParams.get("name") || "audio",
+          );
+        }
+        return await redirectToFile(env, file[1] as Source, file[2]!, file[3]!);
+      }
       const chaptersMatch = url.pathname.match(CHAPTERS_ROUTE);
       if (chaptersMatch) {
         const link = await fileLink(env, chaptersMatch[1] as Source, chaptersMatch[2]!, chaptersMatch[3]!);
@@ -256,7 +271,13 @@ export default {
         return json({ chapters });
       }
       const download = url.pathname.match(DOWNLOAD_ROUTE);
-      if (download) return json({ url: await zipLink(env, download[1] as Source, download[2]!) });
+      if (download) {
+        const link = await zipLink(env, download[1] as Source, download[2]!);
+        if (url.searchParams.get("direct") === "1") {
+          return await proxyAttachment(link, url.searchParams.get("name") || "album.zip");
+        }
+        return json({ url: link });
+      }
     } catch (error) {
       if (error instanceof TorboxError) {
         console.error("TorBox request failed", error.code);
@@ -801,6 +822,45 @@ async function redirectToFile(env: Env, source: Source, itemId: string, fileId: 
     // Links work for about three hours, so seeking and replaying can reuse one for an hour.
     headers: { Location: link, "Cache-Control": "private, max-age=3600", "Referrer-Policy": "no-referrer" },
   });
+}
+
+function safeFilename(name: string): string {
+  return name.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 140) || "download";
+}
+
+function withAttachment(res: Response, filename: string): Response {
+  const headers = new Headers(res.headers);
+  const safe = safeFilename(filename);
+  headers.set("Content-Disposition", `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(safe)}`);
+  headers.set("Cache-Control", "no-store");
+  return new Response(res.body, { status: res.status, headers });
+}
+
+async function proxyAttachment(url: string, filename: string): Promise<Response> {
+  const upstream = await fetch(url);
+  if (!upstream.ok || !upstream.body) {
+    throw new TorboxError("UNREACHABLE", "Couldn't download this file from TorBox.");
+  }
+  const headers = new Headers();
+  const type = upstream.headers.get("Content-Type");
+  const len = upstream.headers.get("Content-Length");
+  headers.set("Content-Type", type || "application/octet-stream");
+  if (len) headers.set("Content-Length", len);
+  const safe = safeFilename(filename);
+  headers.set("Content-Disposition", `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(safe)}`);
+  headers.set("Cache-Control", "no-store");
+  return new Response(upstream.body, { status: 200, headers });
+}
+
+async function downloadFileAttachment(
+  env: Env,
+  source: Source,
+  itemId: string,
+  fileId: string,
+  filename: string,
+): Promise<Response> {
+  const link = await fileLink(env, source, itemId, fileId);
+  return await proxyAttachment(link, filename);
 }
 
 function noContent(): Response {

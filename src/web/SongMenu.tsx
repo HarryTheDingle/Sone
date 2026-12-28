@@ -66,6 +66,24 @@ export function SongMenu({ song, player, say, onClose }: Props) {
         </button>
         <button onClick={() => queue(player.playNext, "Playing next.")}>Play next</button>
         <button onClick={() => queue(player.addToQueue, "Added to the queue.")}>Add to queue</button>
+        <button
+          onClick={() => {
+            const ext = track.format.toLowerCase();
+            const filename = `${track.title}.${ext}`;
+            const sep = track.url.includes("?") ? "&" : "?";
+            const a = document.createElement("a");
+            a.href = `${track.url}${sep}download=1&name=${encodeURIComponent(filename)}`;
+            a.download = filename;
+            a.style.display = "none";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            say(`Downloading “${track.title}” to your Downloads folder…`);
+            close();
+          }}
+        >
+          Download to PC
+        </button>
         <a href={albumLink(album.id)} onClick={close}>Go to album</a>
         {personal.playlists && (
           <>

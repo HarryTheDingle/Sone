@@ -108,7 +108,7 @@ export function AlbumPage({ album, player, onEdited }: Props) {
           <PlayButtons songs={songs} source={source} label="Play" player={player} />
         )}
         <OfflineButton album={activeAlbum} />
-        {activeDownload && !album.id.startsWith("easynews-") && <DownloadButton download={activeDownload} />}
+        <DownloadButton album={activeAlbum} download={activeDownload} />
         <button type="button" className="secondary" disabled={switchingKind} onClick={() => void toggleKind()}>
           {switchingKind ? "Updating…" : isAudiobook ? "Move to Music" : "Mark as Audiobook"}
         </button>
@@ -223,31 +223,55 @@ function OfflineButton({ album }: { album: Album }) {
   );
 }
 
-function DownloadButton({ download }: { download: NonNullable<Album["download"]> }) {
-  const [state, setState] = useState<"idle" | "preparing" | "started" | "failed">("idle");
-  const label = download.albums > 1 ? `Download Zip (${download.albums})` : "Download Zip";
+function triggerBrowserDownload(url: string, filename: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 
-  async function start() {
-    setState("preparing");
-    try {
-      const { url } = await request<{ url: string }>(download.url);
-      location.assign(url);
-      setState("started");
-    } catch {
-      setState("failed");
+function DownloadButton({ album, download }: { album: Album; download: Album["download"] }) {
+  const [state, setState] = useState<"idle" | "started">("idle");
+  const singleTrack = album.tracks.length === 1 ? album.tracks[0]! : null;
+  const isEasynews = album.id.startsWith("easynews-");
+  const canDownload = Boolean(singleTrack?.url || (download && !isEasynews));
+  if (!canDownload) return null;
+
+  const label = singleTrack
+    ? `Download ${singleTrack.format}`
+    : download && download.albums > 1
+      ? `Download Zip (${download.albums})`
+      : "Download Zip";
+
+  function start() {
+    if (singleTrack) {
+      const ext = singleTrack.format.toLowerCase();
+      const filename = `${album.title}.${ext}`;
+      const sep = singleTrack.url.includes("?") ? "&" : "?";
+      triggerBrowserDownload(`${singleTrack.url}${sep}download=1&name=${encodeURIComponent(filename)}`, filename);
+    } else if (download) {
+      const filename = `${album.title}.zip`;
+      const sep = download.url.includes("?") ? "&" : "?";
+      triggerBrowserDownload(`${download.url}${sep}direct=1&name=${encodeURIComponent(filename)}`, filename);
     }
+    setState("started");
   }
 
   return (
     <>
-      <button className="secondary" onClick={start} disabled={state === "preparing"}>
+      <button type="button" className="secondary" onClick={start}>
         <DownloadIcon />
-        {state === "preparing" ? "Preparing…" : label}
+        {label}
       </button>
-      <p className="download-status" role="status">
-        {state === "started" && "Your zip download is starting. Large files can take a moment."}
-        {state === "failed" && "TorBox couldn't prepare the download. Try again in a minute."}
-      </p>
+      {state === "started" && (
+        <p className="download-status" role="status">
+          Saving straight to your Downloads folder…
+        </p>
+      )}
     </>
   );
 }
