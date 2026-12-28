@@ -56,6 +56,17 @@ export function parseAllowedEmails(env: AuthEnv): Set<string> | null {
   return list.length > 0 ? new Set(list) : null;
 }
 
+/** The first email listed in ALLOWED_EMAILS (owns pre-existing unclaimed TorBox items). */
+export function primaryAllowedEmail(env: AuthEnv): string | null {
+  const raw = env.ALLOWED_EMAILS?.trim();
+  if (!raw) return null;
+  const first = raw
+    .split(/[\s,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .find(Boolean);
+  return first ?? null;
+}
+
 export function isLumenAuthEnabled(env: AuthEnv): boolean {
   return parseAllowedEmails(env) !== null;
 }

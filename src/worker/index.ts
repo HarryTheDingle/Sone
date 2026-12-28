@@ -21,6 +21,7 @@ import {
   isLumenAuthEnabled,
   loginWithStremio,
   pollStremioLink,
+  primaryAllowedEmail,
   SESSION_COOKIE,
   type AuthEnv,
 } from "./auth";
@@ -483,13 +484,15 @@ async function library(env: Env, fresh: boolean, email: string, showAll = false)
     }),
   ]);
 
+  const primary = primaryAllowedEmail(env);
   const torboxAlbums = sourceResults.flatMap((r) => r.albums).filter((album) => {
     if (showAll) return true;
     const match = album.id.match(/^(torrents|webdl|usenet)-(\d+)-/);
     if (!match) return true;
     const key = `${match[1]}-${match[2]}`;
-    // Strictly show only TorBox items added by this email profile (never unclaimed items from other accounts).
-    return Boolean(myItems[key]) || owners[key] === me;
+    if (myItems[key] || owners[key] === me) return true;
+    // Pre-existing unclaimed TorBox items belong to the primary account (first email in ALLOWED_EMAILS).
+    return !owners[key] && primary !== null && me === primary;
   });
   const torboxEpubs = sourceResults.flatMap((r) => r.epubs);
 
@@ -872,8 +875,10 @@ async function handleAddDownload(request: Request, env: Env, email: string): Pro
       onlyIfCached: body.onlyIfCached === true,
     });
     if (created.id !== null) {
+      const key = `torrents-${created.id}`;
       const ps = profileStore(env, email) as { claimItem?: (k: string, e: string) => Promise<void> };
-      await ps.claimItem?.(`torrents-${created.id}`, email);
+      const hs = store(env) as { claimItem?: (k: string, e: string) => Promise<void> };
+      await Promise.all([ps.claimItem?.(key, email), hs.claimItem?.(key, email)]);
     }
     const result: AddDownloadResult = {
       ok: true,
@@ -896,8 +901,10 @@ async function handleAddDownload(request: Request, env: Env, email: string): Pro
       onlyIfCached: body.onlyIfCached === true,
     });
     if (created.id !== null) {
+      const key = `usenet-${created.id}`;
       const ps = profileStore(env, email) as { claimItem?: (k: string, e: string) => Promise<void> };
-      await ps.claimItem?.(`usenet-${created.id}`, email);
+      const hs = store(env) as { claimItem?: (k: string, e: string) => Promise<void> };
+      await Promise.all([ps.claimItem?.(key, email), hs.claimItem?.(key, email)]);
     }
     const result: AddDownloadResult = {
       ok: true,
