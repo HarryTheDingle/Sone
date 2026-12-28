@@ -449,11 +449,22 @@ async function streamSavedEasynewsTrack(
   return retry;
 }
 
+async function savedProfileItems(env: Env, email: string): Promise<Record<string, string>> {
+  try {
+    const s = profileStore(env, email) as { getItemOwners?: () => Promise<Record<string, string>> };
+    return s.getItemOwners ? await s.getItemOwners() : {};
+  } catch (error) {
+    console.error("Couldn't read profile items", error);
+    return {};
+  }
+}
+
 async function library(env: Env, fresh: boolean, email: string, showAll = false): Promise<Library> {
   const me = email.toLowerCase();
-  const [details, owners, free, easynewsTracks, ...sourceResults] = await Promise.all([
+  const [details, owners, myItems, free, easynewsTracks, ...sourceResults] = await Promise.all([
     savedDetails(env),
     savedItemOwners(env),
+    savedProfileItems(env, email),
     savedFreeAlbums(env, email),
     savedEasynewsTracks(env, email),
     ...SOURCES.map(async (source) => {
@@ -474,9 +485,9 @@ async function library(env: Env, fresh: boolean, email: string, showAll = false)
     if (showAll) return true;
     const match = album.id.match(/^(torrents|webdl|usenet)-(\d+)-/);
     if (!match) return true;
-    const owner = owners[`${match[1]}-${match[2]}`];
-    // Show items added by this email profile + unclaimed legacy items; hide items owned by other profiles.
-    return !owner || owner === me;
+    const key = `${match[1]}-${match[2]}`;
+    // Strictly show only TorBox items added by this email profile (never unclaimed items from other accounts).
+    return Boolean(myItems[key]) || owners[key] === me;
   });
   const torboxEpubs = sourceResults.flatMap((r) => r.epubs);
 
@@ -775,8 +786,8 @@ async function handleAddDownload(request: Request, env: Env, email: string): Pro
       onlyIfCached: body.onlyIfCached === true,
     });
     if (created.id !== null) {
-      const s = store(env) as { claimItem?: (k: string, e: string) => Promise<void> };
-      await s.claimItem?.(`torrents-${created.id}`, email);
+      const ps = profileStore(env, email) as { claimItem?: (k: string, e: string) => Promise<void> };
+      await ps.claimItem?.(`torrents-${created.id}`, email);
     }
     const result: AddDownloadResult = {
       ok: true,
@@ -799,8 +810,8 @@ async function handleAddDownload(request: Request, env: Env, email: string): Pro
       onlyIfCached: body.onlyIfCached === true,
     });
     if (created.id !== null) {
-      const s = store(env) as { claimItem?: (k: string, e: string) => Promise<void> };
-      await s.claimItem?.(`usenet-${created.id}`, email);
+      const ps = profileStore(env, email) as { claimItem?: (k: string, e: string) => Promise<void> };
+      await ps.claimItem?.(`usenet-${created.id}`, email);
     }
     const result: AddDownloadResult = {
       ok: true,

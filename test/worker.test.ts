@@ -124,7 +124,7 @@ describe("api", () => {
         ? [{ id: 1, name: "A - B", download_finished: true, download_present: true, files: [{ id: 0, name: "A - B/01 One.mp3" }] }]
         : null,
     }));
-    const body = (await (await get("/api/library?fresh")).json()) as { albums: unknown[] };
+    const body = (await (await get("/api/library?fresh&scope=all")).json()) as { albums: unknown[] };
     expect(body.albums).toHaveLength(1);
     expect(calls.map((c) => c.pathname)).toEqual([
       "/v1/api/torrents/mylist",
@@ -145,7 +145,7 @@ describe("api", () => {
               : [],
           },
     );
-    const body = (await (await get("/api/library")).json()) as { albums: unknown[] };
+    const body = (await (await get("/api/library?scope=all")).json()) as { albums: unknown[] };
     expect(body.albums).toHaveLength(1);
   });
 
@@ -360,7 +360,7 @@ describe("discover & search", () => {
           ]
         : [],
     }));
-    const body = (await (await get("/api/library")).json()) as {
+    const body = (await (await get("/api/library?scope=all")).json()) as {
       albums: Array<{ title: string; tracks: Array<{ format: string }>; versions?: Array<{ format: string }> }>;
     };
     expect(body.albums).toHaveLength(1);
@@ -452,7 +452,7 @@ describe("album details", () => {
         ? [{ id: 1, name: "A - B", download_finished: true, download_present: true, files: [{ id: 0, name: "A - B/01 One.mp3" }] }]
         : [],
     }));
-    const { albums } = (await (await worker.fetch(new Request(`${file}/api/library`), local)).json()) as { albums: unknown[] };
+    const { albums } = (await (await worker.fetch(new Request(`${file}/api/library?scope=all`), local)).json()) as { albums: unknown[] };
     expect(albums).toMatchObject([{ title: "New", artist: "Me", edited: true, needsLookup: true, tracks: [{ title: "Uno" }] }]);
   });
 
@@ -716,10 +716,24 @@ describe("profiles", () => {
     expect(addRes.status).toBe(201);
 
     const aliceLib = (await (await worker.fetch(new Request("http://localhost/api/library"), alice)).json()) as { albums: Album[] };
-    expect(aliceLib.albums.map((a) => a.title)).toEqual(["Alice Album", "Legacy Album"]);
+    expect(aliceLib.albums.map((a) => a.title)).toEqual(["Alice Album"]);
 
     const bobMine = (await (await worker.fetch(new Request("http://localhost/api/library"), bob)).json()) as { albums: Album[] };
-    expect(bobMine.albums.map((a) => a.title)).toEqual(["Legacy Album"]);
+    expect(bobMine.albums).toEqual([]);
+
+    // Bob can also add the same TorBox album independently without removing it from Alice's profile.
+    await worker.fetch(
+      new Request("http://localhost/api/torbox/add", {
+        method: "POST",
+        headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "torrent", magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }),
+      }),
+      bob,
+    );
+    const bobAfterAdd = (await (await worker.fetch(new Request("http://localhost/api/library"), bob)).json()) as { albums: Album[] };
+    expect(bobAfterAdd.albums.map((a) => a.title)).toEqual(["Alice Album"]);
+    const aliceStillHas = (await (await worker.fetch(new Request("http://localhost/api/library"), alice)).json()) as { albums: Album[] };
+    expect(aliceStillHas.albums.map((a) => a.title)).toEqual(["Alice Album"]);
 
     const bobAll = (await (await worker.fetch(new Request("http://localhost/api/library?scope=all"), bob)).json()) as { albums: Album[] };
     expect(bobAll.albums.map((a) => a.title)).toEqual(["Alice Album", "Legacy Album"]);

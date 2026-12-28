@@ -539,15 +539,11 @@ function EpubSetup({
     tap();
     setAddingId(release.id);
     try {
-      await request<AddDownloadResult>("/api/torbox/add", "Couldn't add that EPUB.", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          source: "torrents",
-          magnet: release.magnet,
-          name: release.title,
-          onlyIfCached: release.cached,
-        }),
+      await request<AddDownloadResult>("/api/torbox/add", "POST", {
+        type: "torrent",
+        magnet: release.magnet,
+        name: release.title,
+        onlyIfCached: release.cached,
       });
       setAddedIds((prev) => new Set(prev).add(release.id));
       say("EPUB added to TorBox — refreshing your library…");
