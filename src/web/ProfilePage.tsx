@@ -98,11 +98,19 @@ export function ProfilePage({ profile, albums, scope, onScopeChange, accent, onA
       <div className="profile-card">
         <h2>Switch Account</h2>
         <p className="profile-desc">
-          Sign out of Cloudflare Access to log in with a different email address on this device.
+          Sign out to log in with a different Lumen email address on this device.
         </p>
-        <a className="secondary profile-signout" href="/cdn-cgi/access/logout">
-          Sign out / Switch email
-        </a>
+        <button
+          type="button"
+          className="secondary profile-signout"
+          onClick={() => {
+            void fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).finally(() => {
+              location.reload();
+            });
+          }}
+        >
+          Sign out / Switch account
+        </button>
       </div>
     </section>
   );

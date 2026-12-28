@@ -1,4 +1,4 @@
 {
-  "version": "1.1.5",
-  "notes": "Adds audiobook bookmarks, smart 8s auto-rewind on resume, chapter-aware EPUB sync, recent searches, Deezer 'More like your artists' discovery on Home, pull-to-refresh, and Wi-Fi-only download + cache controls in Settings."
+  "version": "1.1.6",
+  "notes": "Replaces Google / Cloudflare Access sign-in with Lumen account sign-in (email & password) across web, iOS, and Android, gated by ALLOWED_EMAILS in Cloudflare."
 }

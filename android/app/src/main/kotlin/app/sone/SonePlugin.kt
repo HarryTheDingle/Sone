@@ -79,11 +79,24 @@ class SonePlugin : Plugin() {
     )
 
     @PluginMethod
-    fun signIn(call: PluginCall) = onMain {
-        SignIn(activity) { token ->
-            if (token != null) Server.signIn(token)
-            call.resolve(JSObject().put("signedIn", token != null))
-        }.show()
+    fun signIn(call: PluginCall) {
+        val email = call.getString("email")
+        val password = call.getString("password")
+        if (!email.isNullOrEmpty() && !password.isNullOrEmpty()) {
+            inBackground {
+                val (ok, error) = Server.login(email, password)
+                val out = JSObject().put("signedIn", ok)
+                if (error != null) out.put("error", error)
+                call.resolve(out)
+            }
+            return
+        }
+        onMain {
+            SignIn(activity) { token ->
+                if (token != null) Server.signIn(token)
+                call.resolve(JSObject().put("signedIn", token != null))
+            }.show()
+        }
     }
 
     @PluginMethod

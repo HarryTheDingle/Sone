@@ -58,7 +58,7 @@ export interface DownloadChange {
 /** What the phone does for the app. SonePlugin.swift and SonePlugin.kt have the other half. */
 export interface Native {
   info(): Promise<{ version: string; platform: "ios" | "android" | "web"; signedIn: boolean; server: string }>;
-  signIn(): Promise<{ signedIn: boolean }>;
+  signIn(call?: { email?: string; password?: string }): Promise<{ signedIn: boolean; error?: string }>;
   signOut(): Promise<void>;
   /** Calls the website. Fails with a code of SIGNED_OUT, OFFLINE or UNEXPECTED. */
   request(call: { method: string; path: string; body?: string }): Promise<{ status: number; body: string }>;

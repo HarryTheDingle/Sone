@@ -45,6 +45,16 @@ final class SonePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func signIn(_ call: CAPPluginCall) {
+        if let email = call.getString("email"), let password = call.getString("password"), !email.isEmpty, !password.isEmpty {
+            DispatchQueue.main.async {
+                self.server.login(email: email, password: password) { ok, error in
+                    var result: [String: Any] = ["signedIn": ok]
+                    if let error { result["error"] = error }
+                    call.resolve(result)
+                }
+            }
+            return
+        }
         DispatchQueue.main.async {
             guard let host = self.bridge?.viewController else { return call.reject("No window") }
             SignIn.present(over: host) { token in

@@ -15,7 +15,7 @@ import type {
 import { lookUp, profileStore, saveEdit, store, type AlbumsEnv } from "./albums";
 import { searchApibay, type ApibayEnv } from "./apibay";
 import { isSameBook, searchAudiobookTorrents, searchEpubTorrents, searchOpenLibrary } from "./audiobooks";
-import { authenticate, type AuthEnv } from "./auth";
+import { authenticate, isLumenAuthEnabled, loginWithStremio, SESSION_COOKIE, type AuthEnv } from "./auth";
 import {
   getDeezerAlbumDetail,
   getDeezerArtistDetail,
@@ -81,6 +81,50 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const isApi = url.pathname.startsWith("/api/");
+
+    // Lumen/Stremio sign-in & sign-out endpoints (before authenticate)
+    if (url.pathname === "/api/auth/login") {
+      if (request.method !== "POST") return problem(405, "Method not allowed.");
+      if (request.headers.get("Origin") !== url.origin) return problem(403, "Not allowed from another site.");
+      let body: { email?: unknown; password?: unknown };
+      try {
+        body = (await readBody(request)) as { email?: unknown; password?: unknown };
+      } catch {
+        return problem(400, "Enter your Lumen email and password.");
+      }
+      const email = typeof body.email === "string" ? body.email : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      const result = await loginWithStremio(email, password, env);
+      if (!result.ok) return problem(result.status, result.message);
+      const secure = url.protocol === "https:" ? "; Secure" : "";
+      const cookie = `${SESSION_COOKIE}=${encodeURIComponent(result.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`;
+      return new Response(JSON.stringify({ ok: true, token: result.token, email: result.email }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": cookie,
+        },
+      });
+    }
+    if (url.pathname === "/api/auth/logout") {
+      if (request.method !== "POST") return problem(405, "Method not allowed.");
+      if (request.headers.get("Origin") !== url.origin) return problem(403, "Not allowed from another site.");
+      const secure = url.protocol === "https:" ? "; Secure" : "";
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
+        },
+      });
+    }
+
+    // When Lumen auth is enabled, serve the web UI assets so browsers can show the sign-in screen.
+    if (!isApi && isLumenAuthEnabled(env)) {
+      return env.ASSETS.fetch(request);
+    }
 
     const auth = await authenticate(request, env);
     if (!auth.ok) {

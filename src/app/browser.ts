@@ -77,8 +77,20 @@ export function browser(): Native {
 
   return {
     info: async () => ({ version: "0.0.0", platform: "web", signedIn: true, server: location.origin }),
-    signIn: async () => ({ signedIn: true }),
-    signOut: async () => {},
+    async signIn(call) {
+      if (!call?.email || !call?.password) return { signedIn: true };
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: call.email, password: call.password }),
+      }).catch(() => null);
+      if (!res) return { signedIn: false, error: "No connection" };
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      return res.ok ? { signedIn: true } : { signedIn: false, error: data?.error || "Sign-in failed." };
+    },
+    signOut: async () => {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    },
     async request({ method, path, body }) {
       const response = await fetch(path, { method, body, headers: body ? { "Content-Type": "application/json" } : {} }).catch(() => {
         throw Object.assign(new Error("No connection"), { code: "OFFLINE" });

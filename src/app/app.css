@@ -2242,4 +2242,33 @@ main > .loading {
   border: 1px solid var(--line);
 }
 
+.sign-in-form {
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sign-in-form input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.sign-in-form input::placeholder {
+  color: var(--dim);
+}
+
+.sign-in-form .capsule {
+  width: 100%;
+  margin-top: 4px;
+}
+
+
 

@@ -7,6 +7,7 @@ import { AudiobooksPage } from "./AudiobooksPage";
 import { DiscoverAlbumPage, DiscoverArtistPage, DiscoverPage, UnifiedSearchPage } from "./DiscoverPage";
 import { FreeAlbumPage, FreePage } from "./FreePage";
 import { HomePage } from "./HomePage";
+import { Logo } from "./Logo";
 import { BackIcon, ForwardIcon, RefreshIcon, SearchIcon } from "./icons";
 import { ownedLookup } from "./owned";
 import { PlayerBar } from "./PlayerBar";
@@ -18,7 +19,7 @@ import { AlbumGrid, ArtistList, ArtistPage, LibraryTabs } from "./Shelf";
 import { Sidebar } from "./Sidebar";
 import { SongMenu } from "./SongMenu";
 import { StatsPage } from "./StatsPage";
-import { request, useLibrary, type LibraryScope } from "./useLibrary";
+import { useLibrary, type LibraryScope } from "./useLibrary";
 import { useListening } from "./useListening";
 import { useMediaSession } from "./useMediaSession";
 import { PersonalContext, usePersonal } from "./usePersonal";
@@ -39,18 +40,9 @@ function readAccent(): Accent {
 }
 
 export function App() {
-  const { albums, error, loading, reload, scope, setScope } = useLibrary();
-  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [accent, setAccentState] = useState<Accent>(readAccent);
-  const songs = useMemo(() => songsById(albums ?? []), [albums]);
-  const { message, say } = useMessage();
-  const personal = usePersonal(say);
-  const livePlayer = usePlayer();
-  const player = withLatestNames(livePlayer, songs);
-  useListening(player, personal.saveBookProgress);
-  useMediaSession(player);
-  const route = useRoute();
-  const [menuSong, setMenuSong] = useState<Song | null>(null);
+  const [authState, setAuthState] = useState<"checking" | "in" | "out">("checking");
+  const [profile, setProfile] = useState<UserProfile | null>(null);
 
   const setAccent = useCallback((next: Accent) => {
     setAccentState(next);
@@ -62,10 +54,126 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void request<UserProfile>("/api/profile")
-      .then(setProfile)
-      .catch(() => {});
+    let alive = true;
+    fetch("/api/profile", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (!alive) return;
+        if (res.status === 401 || res.status === 403) {
+          setAuthState("out");
+          return;
+        }
+        if (res.ok) {
+          setProfile((await res.json()) as UserProfile);
+        }
+        setAuthState("in");
+      })
+      .catch(() => {
+        if (alive) setAuthState("in");
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
+
+  if (authState === "out") {
+    return (
+      <div className="app" style={{ "--accent": ACCENTS[accent] } as React.CSSProperties}>
+        <Halo color={ACCENTS[accent]} />
+        <WebSignIn onSignedIn={() => location.reload()} />
+      </div>
+    );
+  }
+
+  return <SignedInApp accent={accent} setAccent={setAccent} profile={profile} />;
+}
+
+function WebSignIn({ onSignedIn }: { onSignedIn(): void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim() || !password) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const body = (await res.json().catch(() => null)) as { error?: string; ok?: boolean } | null;
+      if (!res.ok) {
+        setError(body?.error || "Couldn't sign in. Check your Lumen email and password.");
+        return;
+      }
+      onSignedIn();
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="web-signin">
+      <form className="web-signin-card" onSubmit={(e) => void submit(e)}>
+        <Logo />
+        <h1>Sone</h1>
+        <p className="web-signin-sub">Sign in with your Lumen account.</p>
+        <label>
+          <span>Email</span>
+          <input
+            type="email"
+            autoComplete="username"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          <span>Password</span>
+          <input
+            type="password"
+            autoComplete="current-password"
+            placeholder="Lumen password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
+        {error && <p className="web-signin-error" role="alert">{error}</p>}
+        <button type="submit" className="primary" disabled={busy || !email.trim() || !password}>
+          {busy ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function SignedInApp({
+  accent,
+  setAccent,
+  profile,
+}: {
+  accent: Accent;
+  setAccent(next: Accent): void;
+  profile: UserProfile | null;
+}) {
+  const { albums, error, loading, reload, scope, setScope } = useLibrary();
+  const songs = useMemo(() => songsById(albums ?? []), [albums]);
+  const { message, say } = useMessage();
+  const personal = usePersonal(say);
+  const livePlayer = usePlayer();
+  const player = withLatestNames(livePlayer, songs);
+  useListening(player, personal.saveBookProgress);
+  useMediaSession(player);
+  const route = useRoute();
+  const [menuSong, setMenuSong] = useState<Song | null>(null);
 
   const isDiscover = [
     "discover",

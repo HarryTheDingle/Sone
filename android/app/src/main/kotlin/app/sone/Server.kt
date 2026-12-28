@@ -42,7 +42,40 @@ object Server {
         store.edit().putString("token", token).apply()
     }
 
-    private val authHeaders get() = token?.let { mapOf("cf-access-token" to it) } ?: emptyMap()
+    /** Signs in with a Lumen (Stremio) email and password via /api/auth/login. */
+    fun login(email: String, password: String): Pair<Boolean, String?> {
+        val url = address("/api/auth/login")
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 25_000
+            connection.instanceFollowRedirects = false
+            connection.doOutput = true
+            connection.setRequestProperty("Origin", BASE)
+            connection.setRequestProperty("Content-Type", "application/json")
+            val payload = org.json.JSONObject().put("email", email).put("password", password).toString()
+            connection.outputStream.use { it.write(payload.toByteArray()) }
+            val status = connection.responseCode
+            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            val json = try { org.json.JSONObject(text) } catch (_: Exception) { org.json.JSONObject() }
+            val token = json.optString("token", "")
+            if (status == 200 && token.isNotEmpty()) {
+                signIn(token)
+                return Pair(true, null)
+            }
+            val error = json.optString("error", "").ifEmpty { "Incorrect Lumen email or password." }
+            return Pair(false, error)
+        } catch (_: IOException) {
+            return Pair(false, "Couldn't reach the server. Check your connection.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private val authHeaders
+        get() = token?.let { mapOf("Authorization" to "Stremio $it", "cf-access-token" to it) } ?: emptyMap()
 
     /** Calls the website and waits for its answer, so never on the main thread. */
     fun send(method: String, path: String, body: String? = null): Answer {

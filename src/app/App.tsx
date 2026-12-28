@@ -46,11 +46,12 @@ export function App({ isSignedIn, accent: savedAccent, recent }: Props) {
 
   useEffect(() => (session === "out" ? listen(native.addListener("back", () => void native.leave())) : undefined), [session]);
 
-  const signIn = useCallback(async () => {
-    const { signedIn } = await native.signIn();
-    if (!signedIn) return;
+  const signIn = useCallback(async (email?: string, password?: string): Promise<string | null> => {
+    const result = await native.signIn(email && password ? { email, password } : undefined);
+    if (!result.signedIn) return result.error || "Couldn't sign in. Check your Lumen email and password.";
     setSession("in");
     setVisit((n) => n + 1);
+    return null;
   }, []);
 
   const signOut = useCallback(async () => {
@@ -71,7 +72,7 @@ export function App({ isSignedIn, accent: savedAccent, recent }: Props) {
       {session === "out" ? (
         <>
           <Halo color={ACCENTS[accent]} />
-          <SignIn onSignIn={() => void signIn()} />
+          <SignIn onSignIn={(email, password) => signIn(email, password)} />
         </>
       ) : (
         <Listening
@@ -80,7 +81,7 @@ export function App({ isSignedIn, accent: savedAccent, recent }: Props) {
           recentIds={recent}
           accent={accent}
           setAccent={chooseAccent}
-          signIn={() => void signIn()}
+          signIn={() => setSession("out")}
           signOut={() => void signOut()}
         />
       )}

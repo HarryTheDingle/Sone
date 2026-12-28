@@ -51,6 +51,30 @@ final class Server: NSObject, URLSessionTaskDelegate {
         Keychain.write(token)
     }
 
+    /// Signs in with a Lumen (Stremio) email and password via /api/auth/login.
+    func login(email: String, password: String, done: @escaping (Bool, String?) -> Void) {
+        guard let url = URL(string: "/api/auth/login", relativeTo: base)?.absoluteURL else {
+            return done(false, "Invalid server URL.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["email": email, "password": password])
+        session.dataTask(with: request) { data, response, _ in
+            guard let http = response as? HTTPURLResponse else {
+                return done(false, "Couldn't reach the server. Check your connection.")
+            }
+            let json = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+            if http.statusCode == 200, let token = json["token"] as? String, !token.isEmpty {
+                self.signIn(token: token)
+                return done(true, nil)
+            }
+            let message = (json["error"] as? String) ?? "Incorrect Lumen email or password."
+            done(false, message)
+        }.resume()
+    }
+
     /// Calls the website. Answers on the main thread.
     func send(_ method: String, _ path: String, body: String? = nil, done: @escaping (Result<Answer, Failure>) -> Void) {
         // The token must never go to another site, so only paths on ours are accepted.
@@ -101,7 +125,9 @@ final class Server: NSObject, URLSessionTaskDelegate {
         }
     }
 
-    private var authHeaders: [String: String] { token.map { ["cf-access-token": $0] } ?? [:] }
+    private var authHeaders: [String: String] {
+        token.map { ["Authorization": "Stremio \($0)", "cf-access-token": $0] } ?? [:]
+    }
 
     private var origin: String {
         let port = base.port.map { ":\($0)" } ?? ""
