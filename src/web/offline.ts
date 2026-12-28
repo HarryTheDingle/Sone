@@ -1,8 +1,8 @@
 import type { Album } from "../shared/types";
 
-const CACHE_NAME = "debridspot-offline-v1";
-const OFFLINE_INDEX_KEY = "debridspot.offline.albums";
-const PROGRESS_PREFIX = "debridspot.progress.";
+const CACHE_NAME = "sone-offline-v1";
+const OFFLINE_INDEX_KEY = "sone.offline.albums";
+const PROGRESS_PREFIX = "sone.progress.";
 
 export interface BookProgress {
   trackId: string;

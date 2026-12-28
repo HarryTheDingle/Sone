@@ -10,7 +10,7 @@ const BUSY_GAP = 3000;
 const MAX_FAILURES_IN_A_ROW = 12;
 
 export type LibraryScope = "mine" | "all";
-const SCOPE_KEY = "debridspot.library.scope";
+const SCOPE_KEY = "sone.library.scope";
 
 function readScope(): LibraryScope {
   try {

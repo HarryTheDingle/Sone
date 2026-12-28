@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Halo } from "../app/Halo";
+import { ACCENTS, isAccent, type Accent } from "../app/theme";
 import type { Album, UserProfile } from "../shared/types";
 import { AlbumPage } from "./AlbumPage";
 import { AudiobooksPage } from "./AudiobooksPage";
@@ -25,9 +27,21 @@ import type { Song } from "./useQueue";
 import { WishlistPage } from "./WishlistPage";
 import { searchLink, useRoute, type Route } from "./useRoute";
 
+const ACCENT_KEY = "sone.accent";
+
+function readAccent(): Accent {
+  try {
+    const saved = localStorage.getItem(ACCENT_KEY);
+    return isAccent(saved) ? saved : "orchid";
+  } catch {
+    return "orchid";
+  }
+}
+
 export function App() {
   const { albums, error, loading, reload, scope, setScope } = useLibrary();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [accent, setAccentState] = useState<Accent>(readAccent);
   const songs = useMemo(() => songsById(albums ?? []), [albums]);
   const { message, say } = useMessage();
   const personal = usePersonal(say);
@@ -37,6 +51,15 @@ export function App() {
   useMediaSession(player);
   const route = useRoute();
   const [menuSong, setMenuSong] = useState<Song | null>(null);
+
+  const setAccent = useCallback((next: Accent) => {
+    setAccentState(next);
+    try {
+      localStorage.setItem(ACCENT_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
 
   useEffect(() => {
     void request<UserProfile>("/api/profile")
@@ -58,7 +81,11 @@ export function App() {
 
   return (
     <PersonalContext value={{ personal, openMenu: setMenuSong }}>
-      <div className={`app${player.track ? " has-player" : ""}`}>
+      <div
+        className={`app${player.track ? " has-player" : ""}`}
+        style={{ "--accent": ACCENTS[accent] } as React.CSSProperties}
+      >
+        <Halo color={ACCENTS[accent]} />
         <div className="shell">
           <Sidebar route={route} />
           <div className="stage">
@@ -117,6 +144,8 @@ export function App() {
                   profile={profile}
                   scope={scope}
                   onScopeChange={setScope}
+                  accent={accent}
+                  onAccentChange={setAccent}
                   onEdited={() => reload(false)}
                   onAdded={() => reload(true)}
                 />
@@ -141,17 +170,41 @@ interface PageProps {
   profile: UserProfile | null;
   scope: LibraryScope;
   onScopeChange(scope: LibraryScope): void;
+  accent: Accent;
+  onAccentChange(accent: Accent): void;
   onEdited(): Promise<void>;
   onAdded(): Promise<void>;
 }
 
-function Page({ route, albums, songs, player, say, profile, scope, onScopeChange, onEdited, onAdded }: PageProps) {
+function Page({
+  route,
+  albums,
+  songs,
+  player,
+  say,
+  profile,
+  scope,
+  onScopeChange,
+  accent,
+  onAccentChange,
+  onEdited,
+  onAdded,
+}: PageProps) {
   const playingId = player.album?.id;
   if (route.page === "home") {
     return <HomePage albums={albums} songs={songs} player={player} />;
   }
   if (route.page === "profile") {
-    return <ProfilePage profile={profile} albums={albums} scope={scope} onScopeChange={onScopeChange} />;
+    return (
+      <ProfilePage
+        profile={profile}
+        albums={albums}
+        scope={scope}
+        onScopeChange={onScopeChange}
+        accent={accent}
+        onAccentChange={onAccentChange}
+      />
+    );
   }
   if (route.page === "audiobooks") {
     return <AudiobooksPage albums={albums} player={player} say={say} onAdded={onAdded} />;

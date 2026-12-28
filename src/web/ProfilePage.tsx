@@ -1,3 +1,4 @@
+import { ACCENTS, type Accent } from "../app/theme";
 import type { Album, UserProfile } from "../shared/types";
 import type { LibraryScope } from "./useLibrary";
 import { useShared } from "./usePersonal";
@@ -7,9 +8,11 @@ interface ProfilePageProps {
   albums: Album[];
   scope: LibraryScope;
   onScopeChange(scope: LibraryScope): void;
+  accent: Accent;
+  onAccentChange(accent: Accent): void;
 }
 
-export function ProfilePage({ profile, albums, scope, onScopeChange }: ProfilePageProps) {
+export function ProfilePage({ profile, albums, scope, onScopeChange, accent, onAccentChange }: ProfilePageProps) {
   const { personal } = useShared();
   const musicCount = albums.filter((a) => a.kind !== "audiobook").length;
   const audiobookCount = albums.filter((a) => a.kind === "audiobook").length;
@@ -46,6 +49,23 @@ export function ProfilePage({ profile, albums, scope, onScopeChange }: ProfilePa
           <strong>{playlistsCount}</strong>
           <span>Playlists</span>
         </a>
+      </div>
+
+      <div className="profile-card">
+        <h2>Colour</h2>
+        <p className="profile-desc">Choose Sone's glow and accent colour on this device.</p>
+        <div className="swatches" role="group" aria-label="Colour">
+          {(Object.keys(ACCENTS) as Accent[]).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-label={name}
+              aria-pressed={name === accent}
+              style={{ background: ACCENTS[name] }}
+              onClick={() => onAccentChange(name)}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="profile-card">
